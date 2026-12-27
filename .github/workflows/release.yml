@@ -44,7 +44,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          # macos-latest (arm64) is regularly capacity-constrained and left
+          # this job queued until GitHub cancelled it; the Intel image still
+          # builds the same universal (arm64 + x86_64) app via lipo.
+          - os: macos-15-intel
             platform: darwin/universal
           - os: windows-latest
             platform: windows/amd64
@@ -93,7 +96,7 @@ jobs:
         run: |
           mkdir -p dist
           case "${{ matrix.os }}" in
-            macos-latest)
+            macos-15-intel)
               ditto -c -k --sequesterRsrc --keepParent "build/bin/dsh-desktop.app" "dist/dsh-desktop-darwin-universal.zip"
               ;;
             windows-latest)
@@ -114,7 +117,7 @@ jobs:
 
   sign-macos:
     needs: [source, build]
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     environment: macos-release
     steps:
       # Signing code comes from the workflow revision, even when rebuilding an older tag.
@@ -126,7 +129,7 @@ jobs:
         run: python3 -B -m unittest discover -s scripts/tests -v
       - uses: actions/download-artifact@v4
         with:
-          name: dsh-desktop-macos-latest
+          name: dsh-desktop-macos-15-intel
           path: unsigned
       - name: Unpack the app
         run: ditto -x -k unsigned/dsh-desktop-darwin-universal.zip unsigned/app

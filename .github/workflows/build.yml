@@ -11,7 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          # See release.yml: arm64 macos-latest is capacity-constrained; the
+          # Intel image builds the same universal (arm64 + x86_64) app.
+          - os: macos-15-intel
             platform: darwin/universal
           - os: windows-latest
             platform: windows/amd64
