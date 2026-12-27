@@ -6,7 +6,11 @@ export function AccountStatus():Promise<main.accountStatus>;
 
 export function ActiveDevices():Promise<Array<main.deviceActivity>>;
 
+export function AppVersion():Promise<string>;
+
 export function CancelRemoteSetup():Promise<main.remoteSetupStatus>;
+
+export function CheckAppUpdate():Promise<main.appUpdateInfo>;
 
 export function CheckDSHUpdate():Promise<main.dshUpdateInfo>;
 
@@ -53,6 +57,8 @@ export function SetDSHVersion(arg1:string):Promise<void>;
 export function SignInAccount():Promise<main.accountStatus>;
 
 export function SignOutAccount():Promise<main.accountStatus>;
+
+export function StartAppUpdate():Promise<void>;
 
 export function StartRemoteSetup():Promise<main.remoteSetupStatus>;
 

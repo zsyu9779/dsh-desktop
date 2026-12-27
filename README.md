@@ -38,6 +38,7 @@ DeepSeek Harness Desktop 是 DeepSeek Harness 的桌面启动器和原生容器�
 - **局域网手机远程**：同一 Wi-Fi 下扫码即可在手机浏览器操控当前 DeepSeek Harness。
 - **预装常用插件**：启动时把 open-editor、diff-review、account-login、webview-compat、webview-links 装进 DSH profile，并做版本跟踪与升级；上一个版本预装的 file-changes、subagent-max 与 agent-preset-compat 会在升级时自动移除。
 - **启动状态与错误提示**：显示环境检查、首次下载、服务启动和失败状态。
+- **一键自动更新**：主界面右下角常驻「检查更新」入口；发现新版本后点击一次即可自动下载、替换应用并重启（日志 `~/.dsh-desktop/logs/update.log`）。
 - **日志与故障排查**：可在启动页查看日志，也会写入本地日志文件。
 - **可配置工作目录**：支持通过环境变量覆盖命令、工作区和 DSH Home。
 
@@ -59,7 +60,7 @@ DeepSeek Harness 的对话、模型、插件、会话和设置能力均由上游
 
 ## 下载与安装
 
-运行 DeepSeek Harness Desktop 前，请先安装 [Node.js 24.9+](https://nodejs.org/)。应用依赖 Node.js 附带的 `npm` 下载和启动 DSH；上游 DSH 0.2.2 起要求 Node.js 24.9 及以上。
+运行 DeepSeek Harness Desktop 前，请先安装 [Node.js 24.22.3+（24.x）或 26.13.1+](https://nodejs.org/)。应用依赖 Node.js 附带的 `npm` 下载和启动 DSH；上游 DSH 0.3.0 要求 Node.js 24.22.3 及以上（24.x）或 26.13.1 及以上，Node.js 25.x 不受支持。
 
 前往 [GitHub Releases](https://github.com/zsyu9779/dsh-desktop/releases/latest) 下载对应平台的安装包：
 
@@ -87,6 +88,19 @@ xattr -d com.apple.quarantine "/Applications/dsh-desktop.app"
 
 下载并解压 `dsh-desktop-linux-amd64.tar.gz`，然后运行其中的 `dsh-desktop` 可执行文件。桌面环境需要 WebKitGTK 等常规 Wails 运行依赖。
 
+## 自动更新（应用本体）
+
+应用本体（不是内置 DSH 内核）支持从 GitHub Releases 自动更新：DSH 就绪后，主界面右下角会出现常驻的「检查更新」按钮，启动时也会静默检查一次。
+
+- **检查**：读取 `https://github.com/zsyu9779/dsh-desktop/releases/latest` 的跳转地址解析最新 tag（不回源 GitHub API，不受未认证 60 次/小时限流影响），与内置 `appVersion` 比较 semver。
+- **下载**：按当前平台选择发布产物——macOS `dsh-desktop-darwin-universal.zip`、Windows `dsh-desktop.exe`、Linux `dsh-desktop-linux-amd64.tar.gz`，并校验完整性。
+- **安装**：macOS 先用 `codesign --verify --deep --strict` 校验下载包签名，再写一个独立辅助进程；应用退出后由辅助进程替换 `.app`（失败自动回滚到旧版本）并重新打开应用。Windows / Linux 用同样的「退出后替换再启动」模式替换可执行文件。
+- **失败时**：保留旧版本、界面显示错误状态，可点按钮重试；详细过程写入 `~/.dsh-desktop/logs/update.log`。
+
+限制：macOS 只支持从 `.app` 运行且安装目录可写（从 DMG 内直接运行无法自替换）；发布产物必须出现在对应 GitHub Release 中；预发布版本不参与比较。
+
+> 自动更新依赖 GitHub Releases 的固定产物名。发布新版本时，请同时更新 `wails.json` 的 `info.productVersion` 与 `update_app.go` 的 `appVersion`——两者不一致时 `go test -run TestAppVersionMatchesWailsJSON` 会失败。
+
 ## 工作原理
 
 应用启动后会完成以下流程：
@@ -100,12 +114,12 @@ xattr -d com.apple.quarantine "/Applications/dsh-desktop.app"
 
 ```text
 DeepSeek Harness Desktop (Wails / Go)
-└── npm exec --package=pnpm@11.7.0 -- pnpm dlx @deepseek-ai/dsh web --no-open
+└── npm exec --package=pnpm@11.28.5 -- pnpm --config.node-linker=hoisted dlx @deepseek-ai/dsh web --no-open
     └── node / dsh
         └── Local Web UI on 127.0.0.1
 ```
 
-应用默认固定上游版本 `@deepseek-ai/dsh@0.2.1-rc.2`，避免每次启动因上游最新版变化而产生不可预测的行为。
+应用默认固定上游版本 `@deepseek-ai/dsh@0.3.0-rc.5`，避免每次启动因上游最新版变化而产生不可预测的行为。
 
 ## 配置
 
@@ -128,7 +142,7 @@ DeepSeek Harness Desktop (Wails / Go)
 开发环境需要：
 
 - Go 1.23+
-- Node.js 24.9+
+- Node.js 24.22.3+（24.x）或 26.13.1+（Node.js 25.x 不受支持）
 - Wails v2.11+
 
 安装 Wails CLI 并构建：
@@ -190,6 +204,12 @@ git push origin v0.1.7
 ```
 
 更新 DeepSeek Harness 版本时，请修改 `dsh.go` 中的 `dshPackage` 常量并完成真实启动测试。
+
+发布应用本体新版本时，请同时更新 `wails.json` 的 `info.productVersion` 与 `update_app.go` 的 `appVersion`（`TestAppVersionMatchesWailsJSON` 会校验两者一致），并确认 GitHub Release 中三个固定文件名产物齐全，否则对应平台的自动更新会失败。
+
+### 自动更新失败怎么办？
+
+先查看 `~/.dsh-desktop/logs/update.log`。常见原因：GitHub 不可达、安装目录不可写、应用正从 DMG 运行。也可以直接到 Releases 手动下载安装；自动更新只替换应用本体，不会影响 `~/.dsh` 中的会话与设置。
 
 ## 许可证
 

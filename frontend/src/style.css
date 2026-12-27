@@ -622,3 +622,87 @@ body {
 .entitlement-status-dot.ent-unknown {
     background: #8b93a7;
 }
+
+/* dsh-desktop 应用本体自动更新：常驻在 DSH iframe 之上的右下角悬浮控件。 */
+.app-update {
+    position: fixed;
+    z-index: 40;
+    right: 18px;
+    bottom: 18px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+}
+
+.app-update-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+    padding: 0 13px;
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    border-radius: 11px;
+    background: rgba(18, 23, 37, 0.92);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    backdrop-filter: blur(16px);
+    transition: background 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
+}
+
+.app-update-pill:not(:disabled):hover {
+    background: rgba(29, 37, 58, 0.96);
+    border-color: rgba(106, 139, 255, 0.65);
+}
+
+.app-update-pill:focus-visible {
+    outline: 2px solid rgba(106, 139, 255, 0.75);
+    outline-offset: 2px;
+}
+
+.app-update-pill:disabled {
+    opacity: 0.62;
+    cursor: default;
+}
+
+.app-update-dot {
+    width: 8px;
+    height: 8px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: #6b7385;
+    transition: background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.app-update-dot.is-accent {
+    background: #4d6bfe;
+    box-shadow: 0 0 0 4px rgba(77, 107, 254, 0.18);
+}
+
+.app-update-dot.is-error {
+    background: #ff5f57;
+    box-shadow: 0 0 0 4px rgba(255, 95, 87, 0.16);
+}
+
+.app-update-progress {
+    width: 160px;
+    height: 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+}
+
+.app-update-progress-bar {
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width 0.2s ease;
+}

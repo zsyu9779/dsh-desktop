@@ -44,7 +44,7 @@ func TestPinnedDSHPackageUsesConfigOverride(t *testing.T) {
 		t.Fatalf("pinned version %q does not match the accepted version pattern", v)
 	}
 
-	// Config override wins.
+	// A newer config override wins.
 	if err := saveDesktopConfig(desktopConfig{DSHVersion: "9.9.9"}); err != nil {
 		t.Fatal(err)
 	}
@@ -53,6 +53,18 @@ func TestPinnedDSHPackageUsesConfigOverride(t *testing.T) {
 	}
 	if got := currentDSHVersion(); got != "9.9.9" {
 		t.Fatalf("expected current version 9.9.9, got %q", got)
+	}
+
+	// An override older than the compiled pin is a leftover from a previous
+	// build and must not keep the app on an outdated runtime.
+	if err := saveDesktopConfig(desktopConfig{DSHVersion: "0.1.0-rc.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := pinnedDSHPackage(); got != dshPackage {
+		t.Fatalf("expected stale override to be ignored, got %q", got)
+	}
+	if got := currentDSHVersion(); got != compiledDSHVersion() {
+		t.Fatalf("expected compiled version %q, got %q", compiledDSHVersion(), got)
 	}
 
 	// Malformed config -> falls back to default.
@@ -79,6 +91,9 @@ func TestSetDSHVersionValidation(t *testing.T) {
 	t.Cleanup(a.dsh.stop)
 	if err := a.SetDSHVersion("not-a-version"); err == nil {
 		t.Fatal("expected error for invalid version")
+	}
+	if err := a.SetDSHVersion("0.0.1"); err == nil {
+		t.Fatal("expected error for a version older than the compiled pin")
 	}
 	if err := a.SetDSHVersion("1.2.3"); err != nil {
 		t.Fatalf("unexpected error: %v", err)

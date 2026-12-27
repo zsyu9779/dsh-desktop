@@ -10,8 +10,16 @@ export function ActiveDevices() {
   return window['go']['main']['App']['ActiveDevices']();
 }
 
+export function AppVersion() {
+  return window['go']['main']['App']['AppVersion']();
+}
+
 export function CancelRemoteSetup() {
   return window['go']['main']['App']['CancelRemoteSetup']();
+}
+
+export function CheckAppUpdate() {
+  return window['go']['main']['App']['CheckAppUpdate']();
 }
 
 export function CheckDSHUpdate() {
@@ -104,6 +112,10 @@ export function SignInAccount() {
 
 export function SignOutAccount() {
   return window['go']['main']['App']['SignOutAccount']();
+}
+
+export function StartAppUpdate() {
+  return window['go']['main']['App']['StartAppUpdate']();
 }
 
 export function StartRemoteSetup() {

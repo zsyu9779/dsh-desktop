@@ -55,7 +55,7 @@ var preinstalledPlugins = []preinstallPlugin{
 		ID:      "diff-review",
 		Name:    "dsh-plugin-diff-review",
 		Dir:     "diff-review",
-		Version: "0.1.2",
+		Version: "0.1.3",
 		Insert: `- insert:
     - id: diff-review
       name: dsh-plugin-diff-review
@@ -65,7 +65,7 @@ var preinstalledPlugins = []preinstallPlugin{
 		ID:      "account-login",
 		Name:    "dsh-account-login",
 		Dir:     "dsh-account-login",
-		Version: "0.1.3",
+		Version: "0.1.4",
 		Insert: `- insert:
     - id: account-login
       name: dsh-account-login
@@ -77,7 +77,7 @@ var preinstalledPlugins = []preinstallPlugin{
 		ID:       "webview-compat",
 		Name:     "dsh-webview-compat",
 		Dir:      "webview-compat",
-		Version:  "0.1.1",
+		Version:  "0.1.2",
 		HostOnly: true,
 		Insert: `- insert:
     - id: webview-compat
@@ -90,7 +90,7 @@ var preinstalledPlugins = []preinstallPlugin{
 		ID:       "webview-links",
 		Name:     "dsh-webview-links",
 		Dir:      "webview-links",
-		Version:  "0.1.2",
+		Version:  "0.1.3",
 		HostOnly: true,
 		Insert: `- insert:
     - id: webview-links

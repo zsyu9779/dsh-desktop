@@ -36,6 +36,16 @@ func TestRemoteScopeDeniesUnlistedEndpoints(t *testing.T) {
 		"/api/workspaceFiles/read",
 		"/api/subagents/prompt",
 		"/api/brandnew/endpoint",
+		// Endpoints DSH 0.3.0 removed from the Remote API; the allowlist must
+		// not keep advertising them.
+		"/api/session/modelCatalog",
+		"/api/session/canOpenWorkspacePath",
+		"/api/agentTeams/view",
+		"/api/agentTeams/createTask",
+		"/api/agentTeams/updateTask",
+		// DSH 0.3.0's own remote-connection API stays closed to paired Devices.
+		"/api/remoteConnection/status",
+		"/api/remoteConnection/create",
 	} {
 		if resp := authedReq(t, base, jwt, path); resp.StatusCode != http.StatusForbidden {
 			t.Fatalf("%s status = %d, want 403", path, resp.StatusCode)
@@ -59,6 +69,24 @@ func TestRemoteScopeAllowsListedEndpoints(t *testing.T) {
 		"/api/remote.mux",
 		"/api/$events/result",
 		"/assets/app.js",
+		// 0.3.0 additions the Web UI needs on a paired Device.
+		"/api/session/events",
+		"/api/session/projections",
+		"/api/models/catalog",
+		"/api/models/initializeDefaultModel",
+		"/api/desktopFiles/canOpen",
+		"/api/desktopFiles/applications",
+		"/api/sessionStatus/follow",
+		"/api/sessionStatus/mark",
+		"/api/userQuestions/answer",
+		"/api/userQuestions/attachWait",
+		"/api/userQuestions/holdTimeout",
+		"/api/userQuestions/watchTimeout",
+		"/api/fileUploads/upload",
+		"/api/workspace/archiveAllSessions",
+		"/api/workspace/pinSession",
+		"/api/workspace/unarchiveSession",
+		"/api/workspace/unpinSession",
 	} {
 		if resp := authedReq(t, base, jwt, path); resp.StatusCode != http.StatusOK {
 			t.Fatalf("%s status = %d, want 200", path, resp.StatusCode)

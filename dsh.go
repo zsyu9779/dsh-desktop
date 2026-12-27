@@ -27,23 +27,32 @@ const (
 	// track a newer release, or set DSH_COMMAND to override the launcher entirely.
 	// The shipped plugins are built against this release, so the pin and the
 	// plugins move together; per-release behaviour belongs in agent_context.md.
-	dshPackage = "@deepseek-ai/dsh@0.2.2-rc.1"
+	dshPackage = "@deepseek-ai/dsh@0.3.0-rc.5"
 
-	// dsh 0.2.2 declares `engines.node >= 24.9.0`: the 22.x line and Node.js 23
-	// are no longer supported upstream, so the gate is a single floor. Node.js
-	// 24.0/24.1 also lacked `import.meta.main` (added in 24.2), which older dsh
-	// entries guarded on; that is below this floor too.
-	minimumNodeVersion = "24.9.0"
-	pnpmPackage        = "pnpm@11.7.0"
+	// dsh 0.3.0 declares `engines.node ^24.22.3 || >=26.13.1`: the 24.x line
+	// needs 24.22.3 or newer, Node.js 25 is skipped entirely, and the 26 line
+	// needs 26.13.1 or newer (later majors are supported outright). The shell
+	// rejects runtimes outside that range up front instead of starting a DSH
+	// that will refuse to run.
+	minimumNode24Version = "24.22.3"
+	minimumNode26Version = "26.13.1"
+	nodeVersionHint      = "24.22.3+（24.x）或 26.13.1+"
+	// pnpm@11.28.5 matches the upstream packageManager declaration, so the
+	// dependency graph resolves the same way upstream tests it. The dlx call
+	// below also forces a flat (npm-like) node_modules tree, see buildCommand.
+	pnpmPackage = "pnpm@11.28.5"
 
 	// preferredPort keeps the origin stable across launches so the web UI's
 	// localStorage (settings, etc.) persists. We fall back to a random free port
 	// if it is already taken.
 	preferredPort = 3080
 
-	// readyTimeout bounds how long we wait for the web UI to come up (the first
-	// run also pays the npm download + first-build cost).
-	readyTimeout = 180 * time.Second
+	// readyTimeout bounds how long we wait for the web UI to come up. The first
+	// run downloads the whole DSH dependency set (~660 packages): dsh 0.3.0
+	// measured 296–414s cold on a slow link, so the old 180s window killed the
+	// first launch mid-download. 10 minutes leaves room on slow networks while
+	// warm launches (cached dlx executable) still come up in ~2s.
+	readyTimeout = 600 * time.Second
 
 	// killGrace is how long we wait for the process tree to exit after SIGTERM
 	// before escalating to SIGKILL.
@@ -592,9 +601,21 @@ func (m *dshManager) buildCommand(ctx context.Context, port int, nodeInstall nod
 		// Bootstrap the package manager version used by upstream, then let pnpm
 		// resolve DSH's large peer graph. npm's resolver can backtrack for many
 		// minutes on that graph before the CLI starts.
+		// --config.node-linker=hoisted is a dsh 0.3.0 workaround: upstream's
+		// @deepseek-ai/dsh-file-reference and @deepseek-ai/dsh-web import 'zod'
+		// from their generated lib/typert.host.js without declaring it. Under
+		// pnpm's default isolated/GVS layout the package's realpath lives in the
+		// content-addressed store, where Node's upward node_modules walk cannot
+		// reach the virtual-store zod; pnpm 11.28's dlx only papers over that via
+		// an ESM resolver hook that is absent when the shell later runs the
+		// cached .bin/dsh directly. A hoisted tree puts zod at the root of
+		// node_modules physically, so both the first dlx launch and cached
+		// launches load every typert contributor cleanly.
 		args = append([]string{
 			"exec", "--package=" + pnpmPackage, "--", "pnpm",
-			"--config.store-dir=" + managedPNPMStoreDir(), "dlx", pinnedDSHPackage(),
+			"--config.store-dir=" + managedPNPMStoreDir(),
+			"--config.node-linker=hoisted",
+			"dlx", pinnedDSHPackage(),
 		}, webArgs...)
 	}
 
@@ -848,7 +869,7 @@ func workspaceDir() string {
 func (m *dshManager) checkEnvironment() (nodeInstallation, error) {
 	install, err := findCompatibleNodeInstallation(nodeCandidateDirs())
 	if err != nil {
-		return nodeInstallation{}, fmt.Errorf("未检测到兼容的 Node.js 与 npm。请安装 Node.js %s 或更高版本（https://nodejs.org）后重新打开本应用: %w", minimumNodeVersion, err)
+		return nodeInstallation{}, fmt.Errorf("未检测到兼容的 Node.js 与 npm。请安装 Node.js %s（https://nodejs.org）后重新打开本应用: %w", nodeVersionHint, err)
 	}
 	m.logf("node: %s (%s)", install.nodePath, install.version)
 	m.logf("npm: %s", install.npmPath)
@@ -906,22 +927,34 @@ func findCompatibleNodeInstallation(dirs []string) (nodeInstallation, error) {
 }
 
 // isSupportedNodeVersion reports whether a runtime can run the pinned dsh. The
-// floor is parsed from the constant the recovery message quotes, so the gate and
-// the advice cannot drift apart: anything below it is rejected, a later major is
-// supported outright, and the floor's own major must clear the minimum minor.
+// supported range mirrors dsh's `engines.node`: 24.x from 24.22.3, no 25.x,
+// 26.x from 26.13.1, and any later major outright. The floors are parsed from
+// the constants the recovery message quotes, so the gate and the advice cannot
+// drift apart.
 func isSupportedNodeVersion(version string) bool {
 	var major, minor, patch int
 	if _, err := fmt.Sscanf(version, "v%d.%d.%d", &major, &minor, &patch); err != nil {
 		return false
 	}
+	var floor string
+	switch major {
+	case 24:
+		floor = minimumNode24Version
+	case 25:
+		return false
+	case 26:
+		floor = minimumNode26Version
+	default:
+		return major > 26
+	}
 	var floorMajor, floorMinor, floorPatch int
-	if _, err := fmt.Sscanf(minimumNodeVersion, "%d.%d.%d", &floorMajor, &floorMinor, &floorPatch); err != nil {
+	if _, err := fmt.Sscanf(floor, "%d.%d.%d", &floorMajor, &floorMinor, &floorPatch); err != nil {
 		return false
 	}
-	if major != floorMajor {
-		return major > floorMajor
+	if minor != floorMinor {
+		return minor > floorMinor
 	}
-	return minor >= floorMinor
+	return patch >= floorPatch
 }
 
 // findPort returns the preferred port if free, otherwise a random free port.

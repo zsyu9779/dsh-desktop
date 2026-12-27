@@ -123,6 +123,202 @@ btnUpdate.addEventListener('click', async () => {
     }
 });
 
+// --- dsh-desktop app update (self update from GitHub Release) ---
+// 与上面「DSH 内核版本」更新是两套独立机制：这里更新的是 dsh-desktop 应用本体，
+// 由 Go 后端负责下载、替换 App 并重启，前端只驱动状态展示。
+const appUpdateEl = document.getElementById('app-update');
+const btnAppUpdate = document.getElementById('btn-app-update');
+const appUpdateDot = document.getElementById('app-update-dot');
+const appUpdateLabel = document.getElementById('app-update-label');
+const appUpdateProgress = document.getElementById('app-update-progress');
+const appUpdateProgressBar = document.getElementById('app-update-progress-bar');
+
+let appUpdateState = { state: 'idle', current: '', latest: '', hasUpdate: false, progress: 0, message: '', error: '' };
+let appUpdateResetTimer = null;
+let appUpdateAutoCheckTimer = null;
+let appUpdateChecked = false;
+let appUpdateStarting = false;
+
+const APP_UPDATE_BUSY_STATES = ['checking', 'downloading', 'installing', 'restarting'];
+
+function appUpdateBindingAvailable(name) {
+    return !!(window.go && window.go.main && window.go.main.App && typeof window.go.main.App[name] === 'function');
+}
+
+function appUpdateBusy() {
+    return APP_UPDATE_BUSY_STATES.indexOf(appUpdateState.state) !== -1;
+}
+
+function clearAppUpdateResetTimer() {
+    if (appUpdateResetTimer) {
+        window.clearTimeout(appUpdateResetTimer);
+        appUpdateResetTimer = null;
+    }
+}
+
+function renderAppUpdateDot(state) {
+    appUpdateDot.classList.toggle(
+        'is-accent',
+        state === 'available' || state === 'downloading' || state === 'installing' || state === 'restarting',
+    );
+    appUpdateDot.classList.toggle('is-error', state === 'error');
+}
+
+function renderAppUpdate(payload) {
+    const prev = appUpdateState;
+    const next = Object.assign({}, prev, payload || {});
+    next.state = next.state || 'idle';
+    next.current = next.current || prev.current || '';
+    next.latest = next.latest || prev.latest || '';
+    next.message = next.message || '';
+    if (next.state !== 'error') next.error = '';
+    let percent = Number(next.progress);
+    if (!isFinite(percent)) percent = 0;
+    next.progress = Math.max(0, Math.min(100, percent));
+    appUpdateState = next;
+
+    const state = next.state;
+    const busy = APP_UPDATE_BUSY_STATES.indexOf(state) !== -1;
+    renderAppUpdateDot(state);
+    btnAppUpdate.disabled = busy;
+
+    switch (state) {
+        case 'checking':
+            appUpdateLabel.textContent = '正在检查…';
+            break;
+        case 'latest':
+            appUpdateLabel.textContent = '已是最新';
+            break;
+        case 'available':
+            appUpdateLabel.textContent = '更新到 v' + (next.latest || '');
+            break;
+        case 'downloading':
+            appUpdateLabel.textContent = '正在下载 ' + Math.round(next.progress) + '%';
+            break;
+        case 'installing':
+            appUpdateLabel.textContent = '正在安装…';
+            break;
+        case 'restarting':
+            appUpdateLabel.textContent = '正在重启…';
+            break;
+        case 'error':
+            appUpdateLabel.textContent = '更新失败，点击重试';
+            break;
+        default:
+            appUpdateLabel.textContent = '检查更新';
+    }
+
+    const showProgress = state === 'downloading' || state === 'installing';
+    appUpdateProgress.hidden = !showProgress;
+    if (showProgress) {
+        const shown = state === 'installing' ? 100 : next.progress;
+        appUpdateProgressBar.style.width = shown + '%';
+    } else {
+        appUpdateProgressBar.style.width = '0%';
+    }
+
+    const titleParts = [];
+    if (next.current) titleParts.push('当前 v' + next.current);
+    if (next.latest && next.latest !== next.current) titleParts.push('最新 v' + next.latest);
+    let title = titleParts.join(' · ');
+    if (state === 'error') {
+        title = next.error || next.message || '更新失败';
+    } else if (next.message) {
+        title = title ? title + ' · ' + next.message : next.message;
+    }
+    btnAppUpdate.title = title || '检查 dsh-desktop 更新';
+
+    // 「已是最新」只做短暂反馈，4 秒后回落到可点击的「检查更新」。
+    clearAppUpdateResetTimer();
+    if (state === 'latest') {
+        appUpdateResetTimer = window.setTimeout(() => {
+            appUpdateResetTimer = null;
+            if (appUpdateState.state !== 'latest') return;
+            renderAppUpdate({ state: 'idle' });
+        }, 4000);
+    }
+}
+
+async function checkAppUpdate() {
+    renderAppUpdate({ state: 'checking' });
+    try {
+        if (!appUpdateBindingAvailable('CheckAppUpdate')) throw new Error('当前版本不支持应用更新检查');
+        const info = await window.go.main.App.CheckAppUpdate();
+        if (!info) throw new Error('检查更新未返回结果');
+        if (info.error) {
+            renderAppUpdate({
+                state: 'error',
+                current: info.current || appUpdateState.current,
+                latest: info.latest || '',
+                hasUpdate: false,
+                progress: 0,
+                error: info.error,
+            });
+            return;
+        }
+        appUpdateChecked = true;
+        renderAppUpdate({
+            state: info.hasUpdate ? 'available' : 'latest',
+            current: info.current || '',
+            latest: info.latest || '',
+            hasUpdate: !!info.hasUpdate,
+            progress: 0,
+            message: '',
+        });
+    } catch (err) {
+        renderAppUpdate({ state: 'error', error: String((err && err.message) || err) });
+    }
+}
+
+async function startAppUpdate() {
+    if (!appUpdateBindingAvailable('StartAppUpdate')) {
+        renderAppUpdate({ state: 'error', error: '当前版本不支持自动更新' });
+        return;
+    }
+    if (appUpdateStarting) return;
+    appUpdateStarting = true;
+    try {
+        await window.go.main.App.StartAppUpdate();
+        // StartAppUpdate 立即返回，真正的进度由 app-update 事件推送；
+        // 这里先乐观切到下载态，避免 awaiting 与首个事件之间重复点击。
+        if (appUpdateState.state === 'available') {
+            renderAppUpdate({ state: 'downloading', progress: 0 });
+        }
+    } catch (err) {
+        renderAppUpdate({ state: 'error', error: String((err && err.message) || err) });
+    } finally {
+        appUpdateStarting = false;
+    }
+}
+
+function scheduleAppUpdateAutoCheck() {
+    if (appUpdateChecked || appUpdateAutoCheckTimer) return;
+    appUpdateAutoCheckTimer = window.setTimeout(() => {
+        appUpdateAutoCheckTimer = null;
+        if (appUpdateChecked) return;
+        if (appUpdateState.state !== 'idle') return;
+        checkAppUpdate();
+    }, 600);
+}
+
+function seedAppVersion() {
+    if (!appUpdateBindingAvailable('AppVersion')) return;
+    window.go.main.App.AppVersion().then((version) => {
+        if (!version || appUpdateState.current) return;
+        if (appUpdateState.state !== 'idle') return;
+        renderAppUpdate({ state: 'idle', current: version });
+    }).catch(() => {});
+}
+
+btnAppUpdate.addEventListener('click', () => {
+    if (appUpdateBusy() || appUpdateStarting) return;
+    if (appUpdateState.state === 'available') {
+        startAppUpdate();
+    } else {
+        checkAppUpdate();
+    }
+});
+
 // --- notify subscription ---
 const notifyEl = document.getElementById('notify');
 const notifyList = document.getElementById('notify-list');
@@ -174,6 +370,7 @@ function setReadyUI(visible) {
     remoteEl.hidden = !visible;
     accountRemote.hidden = !visible;
     remotePanelTrigger.hidden = !visible || !REMOTE_PANEL_ENTRY_ENABLED;
+    appUpdateEl.hidden = !visible;
     if (!visible) closeRemotePanel();
 }
 
@@ -434,6 +631,9 @@ function handleStatus(s) {
             setBusy(false);
             setActionsVisible(false);
             setReadyUI(true);
+            // handleStatus('ready') 会被重复触发，scheduleAppUpdateAutoCheck 内部用
+            // appUpdateChecked 去重，只在首次 ready 后延迟检查一次应用更新。
+            scheduleAppUpdateAutoCheck();
             document.getElementById('btn-enter').onclick = () => showHarness(s.url);
             App.RemoteStatus().then(handleRemote).catch((err) => console.error(err));
             App.RemoteSetupStatus().then(handleRemoteSetup).catch((err) => console.error(err));
@@ -577,6 +777,7 @@ window.addEventListener('message', (event) => {
 runtime.EventsOn('status', handleStatus);
 runtime.EventsOn('remote', handleRemote);
 runtime.EventsOn('dsh-update', renderUpdate);
+runtime.EventsOn('app-update', renderAppUpdate);
 runtime.EventsOn('notifications', handleNotification);
 runtime.EventsOn('relay', handleRelay);
 runtime.EventsOn('devices', handleDevices);
@@ -584,6 +785,7 @@ runtime.EventsOn('account', handleAccountStatus);
 App.Status().then(handleStatus).catch((err) => console.error(err));
 App.AccountStatus().then(handleAccountStatus).catch((err) => console.error(err));
 App.DSHVersion().then((v) => { updateCurrent.textContent = v || '—'; }).catch(() => {});
+seedAppVersion();
 refreshRelayAndDevices();
 window.setInterval(refreshRelayAndDevices, 10000);
 

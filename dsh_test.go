@@ -15,16 +15,21 @@ func TestIsSupportedNodeVersion(t *testing.T) {
 		version   string
 		supported bool
 	}{
-		// dsh 0.2.2 declares engines.node >= 24.9.0.
-		{name: "minimum supported", version: "v24.9.0", supported: true},
-		{name: "newer 24", version: "v24.19.0", supported: true},
-		{name: "24 below the floor", version: "v24.8.9", supported: false},
-		{name: "24.2 is no longer enough", version: "v24.2.0", supported: false},
+		// dsh 0.3.0 declares engines.node ^24.22.3 || >=26.13.1.
+		{name: "minimum supported 24", version: "v24.22.3", supported: true},
+		{name: "newer 24", version: "v24.24.0", supported: true},
+		{name: "24 below the floor", version: "v24.22.2", supported: false},
+		{name: "24.19 no longer enough", version: "v24.19.0", supported: false},
+		{name: "24 below the floor (earlier)", version: "v24.9.0", supported: false},
 		{name: "old 22 line", version: "v22.19.0", supported: false},
 		{name: "unsupported 23", version: "v23.11.1", supported: false},
-		{name: "supported future major", version: "v25.0.0", supported: true},
+		{name: "25 is skipped", version: "v25.8.2", supported: false},
+		{name: "26 below the floor", version: "v26.13.0", supported: false},
+		{name: "minimum supported 26", version: "v26.13.1", supported: true},
+		{name: "newer 26", version: "v26.15.1", supported: true},
+		{name: "supported future major", version: "v27.0.0", supported: true},
 		{name: "unsupported old major", version: "v20.20.0", supported: false},
-		{name: "invalid version", version: "24.9.0", supported: false},
+		{name: "invalid version", version: "24.22.3", supported: false},
 	}
 
 	for _, tt := range tests {
@@ -47,7 +52,7 @@ func TestFindCompatibleNodeInstallationSkipsOlderNode(t *testing.T) {
 	newDir := filepath.Join(t.TempDir(), "node-24", "bin")
 	writeExecutable(t, filepath.Join(oldDir, "node"), "#!/bin/sh\necho v20.20.0\n")
 	writeExecutable(t, filepath.Join(oldDir, "npm"), "#!/bin/sh\nexit 0\n")
-	writeExecutable(t, filepath.Join(newDir, "node"), "#!/bin/sh\necho v24.10.0\n")
+	writeExecutable(t, filepath.Join(newDir, "node"), "#!/bin/sh\necho v24.22.3\n")
 	writeExecutable(t, filepath.Join(newDir, "npm"), "#!/bin/sh\nexit 0\n")
 
 	install, err := findCompatibleNodeInstallation([]string{oldDir, newDir})
@@ -60,8 +65,8 @@ func TestFindCompatibleNodeInstallationSkipsOlderNode(t *testing.T) {
 	if install.npmPath != filepath.Join(newDir, "npm") {
 		t.Fatalf("npmPath = %q, want npm beside selected Node", install.npmPath)
 	}
-	if install.version != "v24.10.0" {
-		t.Fatalf("version = %q, want v24.10.0", install.version)
+	if install.version != "v24.22.3" {
+		t.Fatalf("version = %q, want v24.22.3", install.version)
 	}
 }
 

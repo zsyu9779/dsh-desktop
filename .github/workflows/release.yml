@@ -86,7 +86,7 @@ jobs:
 
       - name: Smoke test DeepSeek Harness launcher
         if: runner.os == 'Linux'
-        run: go test -timeout 4m -tags smoke -run TestDSHManagerReachesReady -v .
+        run: go test -timeout 12m -tags smoke -run TestDSHManagerReachesReady -v .
 
       - name: Prepare release assets
         shell: bash

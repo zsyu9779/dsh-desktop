@@ -20,6 +20,26 @@ export namespace main {
 	        this.retryable = source["retryable"];
 	    }
 	}
+	export class appUpdateInfo {
+	    current: string;
+	    latest: string;
+	    hasUpdate: boolean;
+	    releaseUrl?: string;
+	    error?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new appUpdateInfo(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.current = source["current"];
+	        this.latest = source["latest"];
+	        this.hasUpdate = source["hasUpdate"];
+	        this.releaseUrl = source["releaseUrl"];
+	        this.error = source["error"];
+	    }
+	}
 	export class deviceActivity {
 	    deviceId: string;
 	    name: string;

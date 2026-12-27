@@ -64,10 +64,19 @@ func saveDesktopConfig(c desktopConfig) error {
 	return os.Rename(tmp, configPath)
 }
 
+// compiledDSHVersion returns the bare version of the compiled-in pin.
+func compiledDSHVersion() string {
+	return strings.TrimPrefix(dshPackage, "@deepseek-ai/dsh@")
+}
+
 // pinnedDSHPackage returns the effective DSH package spec: the runtime
-// override from config.json when set, otherwise the compiled-in default pin.
+// override from config.json when it is newer than the compiled-in pin,
+// otherwise the pin itself. An override older than the pin is a leftover from
+// a previous build (the in-app DSH updater only ever moves forward), and
+// honoring it would start a runtime older than the plugins this build ships —
+// whose compatibility ranges may already have dropped it — so it is ignored.
 func pinnedDSHPackage() string {
-	if v := strings.TrimSpace(loadDesktopConfig().DSHVersion); v != "" {
+	if v := strings.TrimSpace(loadDesktopConfig().DSHVersion); v != "" && compareAppVersions(v, compiledDSHVersion()) > 0 {
 		return "@deepseek-ai/dsh@" + v
 	}
 	return dshPackage
@@ -142,6 +151,9 @@ func (a *App) SetDSHVersion(version string) error {
 	version = strings.TrimSpace(version)
 	if !dshVersionPattern.MatchString(version) {
 		return fmt.Errorf("无效的版本号 %q", version)
+	}
+	if compareAppVersions(version, compiledDSHVersion()) < 0 {
+		return fmt.Errorf("版本 %s 低于当前应用内置的 %s，无法切换", version, compiledDSHVersion())
 	}
 	old := currentDSHVersion()
 	if version == old {

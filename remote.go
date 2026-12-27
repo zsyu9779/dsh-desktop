@@ -43,17 +43,29 @@ var polyfillScript []byte
 // shell owns the policy and denies everything not listed here. A namespace a
 // future DSH release adds therefore stays unreachable until it is listed.
 var remoteAllowedEndpoints = map[string]bool{
-	// Session main line.
+	// Session main line. 0.3.0 moved the model catalog and "can this path be
+	// opened" checks out of the session namespace (see below), and added
+	// event/projection reads the chat and session controllers now use.
 	"session/list": true, "session/search": true, "session/create": true,
-	"session/selectModel": true, "session/modelCatalog": true,
-	"session/canOpenWorkspacePath": true, "session/rename": true, "session/fork": true,
+	"session/selectModel": true, "session/rename": true, "session/fork": true,
 	"session/prompt": true, "session/attachment": true, "session/updateQueue": true,
 	"session/cancel": true, "session/page": true, "session/follow": true,
 	"session/control": true, "session/uploadFileBinary": true,
+	"session/events": true, "session/projections": true,
 	// Workspace organisation.
 	"workspace/create": true, "workspace/rename": true, "workspace/delete": true,
 	"workspace/insertBefore": true, "workspace/insertSessionBefore": true,
 	"workspace/archiveSession": true, "workspace/follow": true,
+	"workspace/archiveAllSessions": true, "workspace/pinSession": true,
+	"workspace/unarchiveSession": true, "workspace/unpinSession": true,
+	// Models, desktop app metadata, and session read/unread state.
+	"models/catalog": true, "models/initializeDefaultModel": true,
+	"desktopFiles/canOpen": true, "desktopFiles/applications": true,
+	"sessionStatus/follow": true, "sessionStatus/mark": true,
+	// Ask-user questions and plan reviews: without these a paired Device can
+	// receive a question card but never answer it.
+	"userQuestions/answer": true, "userQuestions/attachWait": true,
+	"userQuestions/holdTimeout": true, "userQuestions/watchTimeout": true,
 	// The browse picker's primitives; the native chooser (pick) stays desktop-only.
 	"directoryPicker/list": true, "directoryPicker/createDirectory": true,
 	// Goals, commands, skills, feedback and references.
@@ -67,9 +79,7 @@ var remoteAllowedEndpoints = map[string]bool{
 	"sessionFeedback/record":              true,
 	"fileReferences/list":                 true,
 	"sessionReferenceResolver/candidates": true,
-	"agentTeams/view":                     true,
-	"agentTeams/createTask":               true,
-	"agentTeams/updateTask":               true,
+	"fileUploads/upload":                  true,
 	// Read-only metadata the composer needs to render its pickers.
 	"agentPresets/list": true,
 	"llm/listProviders": true, "llm/listConfigurableProviders": true,
@@ -96,6 +106,25 @@ func isRemoteAllowedPath(path string) bool {
 		return true
 	}
 	return remoteAllowedEndpoints[strings.TrimPrefix(path, "/api/")]
+}
+
+// DSH 0.3.0 added its own Web remote connection flow: anonymous /connect and
+// /pairing/* routes plus a root `?login=qr` page. A Device paired to this
+// shell must not drive upstream's pairing/login through the LAN proxy (it
+// would mint upstream credentials on the host or open upstream login pages to
+// the phone), so these non-/api paths are refused on top of the endpoint
+// allowlist. `/api/remoteConnection/*` is already denied by the allowlist.
+var remoteDeniedUpstreamExactPaths = map[string]bool{
+	"/connect": true,
+}
+
+// isRemoteDeniedUpstreamRoute reports whether a paired Device request targets
+// DSH's own remote-connection entry points.
+func isRemoteDeniedUpstreamRoute(path string, query url.Values) bool {
+	if remoteDeniedUpstreamExactPaths[path] || strings.HasPrefix(path, "/pairing/") {
+		return true
+	}
+	return path == "/" && query.Get("login") != ""
 }
 
 // preinstalledPluginRoutePrefixes are URL path prefixes registered by DSH
@@ -541,6 +570,11 @@ func (r *remoteManager) authMiddleware(next http.Handler) http.Handler {
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if isRemoteDeniedUpstreamRoute(req.URL.Path, req.URL.Query()) {
+			r.logf("auth rejected: upstream remote-connection route %s denied (from %s)", req.URL.Path, req.RemoteAddr)
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		if !allowPrivileged && !isRemoteAllowedPath(req.URL.Path) {

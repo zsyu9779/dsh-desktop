@@ -1,7 +1,7 @@
 # Agent Context（多 session 交接上下文）
 
 > 本文件记录 dsh-desktop 项目「手机远程操控」这一工作线的完整上下文，供后续 session（人或 agent）快速接续。
-> 最后更新：M1.5 安全加固完成时。
+> 最后更新：v0.1.19（应用本体自动更新 + 适配 DSH 0.3.0-rc.5）发布时（2026-12-27）。
 
 ---
 
@@ -29,6 +29,8 @@
 - **验证**：`go test ./...` 14 个用例全过；`cd frontend && npm run build`（vite）成功。
 - **未跟踪的本地文档**（按用户隐私要求保持未提交，是否提交由用户定）：`CONTEXT.md`、`docs/adr/`、`docs/agents/`、`AGENTS.md`、`docs/remote-control-plan.md`。
 - **可删残留**：`session-522.jsonl.zstd.orig.bak`（未跟踪，非本工作线产物）。
+- **v0.1.19 已发布（2026-12-27）**，同时包含两条工作线：(a) 应用本体自动更新（2026-11-09 开发，见 §12）；(b) 适配 DSH 0.3.0-rc.5（Node 门禁、pnpm hoisted、readyTimeout、插件与 remote allowlist，见 §11 末尾）。
+- **应用本体自动更新已实现**（2026-11-09，随 v0.1.19 发布）：主界面右下角常驻更新按钮，点击下载 GitHub Release 最新产物、替换并重启应用；与启动页的 DSH 内核热更新互相独立。细节与验证见 §12。
 - **「手机远程」入口暂时隐藏**（2026-11-09，用户要求「暂时用不到」）：`frontend/src/main.js` 里 `REMOTE_PANEL_ENTRY_ENABLED = false` 让右上角悬浮入口不再出现；面板 / 配对 / relay 逻辑一行未删。恢复入口只需把开关改回 `true`，再 `cd frontend && npm run build` + `wails build`。
 
 ---
@@ -110,8 +112,10 @@ M1 的「单 token + 明文 HTTP + 全权限」升级为：
 
 ## 7. 环境事实
 
-- 机器：macOS（arm64），Xcode 26.3，Go 1.26.0，Node v25.8.2。
-- dsh 版本：`@deepseek-ai/dsh@0.2.2-rc.1`（`dsh.go` 的 `dshPackage` 常量固定；运行时可用 `~/.dsh-desktop/config.json` 的 `dshVersion` 覆盖）。0.2.2 起上游 `engines.node >= 24.9.0`，壳的 Node 门禁已收敛为单一 floor `minimumNodeVersion = "24.9.0"`（不再支持 22.x / 23 / 24.2–24.8）。0.2.1 起插件兼容判断改为「`engines.dsh` 优先，未声明时看 dsh peers」；`webview-*` 的 peer 为 `^0.1.5-rc.1 || ^0.2.0-rc.2`。0.1.7 的客户端 Session 多实例改造仍然生效。
+- 机器：macOS（arm64），Xcode 26.3。Go 在 `/usr/local/go/bin/go`（不在默认 PATH），wails 在 `~/go/bin`。系统 Node 是 `/opt/homebrew/bin/node v24.19.0`——**低于 DSH 0.3.0 的 `^24.22.3 || >=26.13.1`，会被壳门禁拒绝**；真跑验证用的是下载到 `/tmp/dsh-runtime/node` 的 v24.24.0（重开 session 后可能不在）。用户若要用新版 app，需要把系统 Node 升到 24.22.3+ 或 26.13.1+。
+- dsh 版本：`@deepseek-ai/dsh@0.3.0-rc.5`（`dsh.go` 的 `dshPackage` 常量固定；运行时可用 `~/.dsh-desktop/config.json` 的 `dshVersion` 覆盖，但**低于编译 pin 的覆盖会被忽略**——旧用户遗留的 `0.2.2-rc.1` 不会把新版拖回旧内核）。0.3.0 起上游 `engines.node ^24.22.3 || >=26.13.1`：壳门禁是 24.x ≥ 24.22.3、25.x 拒绝、26.x ≥ 26.13.1、27+ 放行（`minimumNode24Version` / `minimumNode26Version` / `nodeVersionHint`）。插件兼容规则仍是「`engines.dsh` 优先，未声明时看 dsh peers，`includePrerelease: true`」；`webview-*` 的 peer 为 `^0.1.5-rc.1 || ^0.2.0-rc.2 || ^0.3.0-rc.1`。
+- **0.3.0 的 zod 打包缺依赖变通**：`@deepseek-ai/dsh-file-reference` / `@deepseek-ai/dsh-web` 的 `lib/typert.host.js` 都 `import 'zod'` 但未声明；pnpm 默认 GVS 隔离布局下解析失败 → typert-loader 注册失败、UI 6 条控制台错误。壳用 `pnpm@11.28.5` + `--config.node-linker=hoisted`（扁平树，zod 4.6.6 物理落在根 node_modules），dlx 启动与 cachedDSHExecutable 直连都干净。仅升 pnpm 11.28.5 不加 hoisted 不够：11.28 只在 dlx 期注入 ESM NODE_PATH hook，壳二次启动直连 `.bin/dsh` 时仍炸。
+- **readyTimeout = 600s**：0.3.0 首次冷启动在本机慢网络实测 296–414s（下载 ~660 包），旧 180s 会在下载中途超时；预热后 cached 直连 2–3s。CI smoke 的 `go test -timeout` 已同步改 12m。
 - 端口占用：`3080` = 当前 agent session 的 harness（勿杀）；`8787` = 远程代理（HTTPS）；`5173` = vite。
 - 日志：`~/.dsh-desktop/logs/dsh.log`。
 - 桌面壳工作目录：默认用户主目录，可用 `DSH_WORKSPACE` 覆盖，`DSH_HOME` 控制 profiles/存储位置。
@@ -219,3 +223,61 @@ M1 的「单 token + 明文 HTTP + 全权限」升级为：
 - 验证：隔离 `DSH_HOME` 真跑 `dsh@0.2.2-rc.1` 到达 ready（4s），Chrome DevTools 打开 UI **零插件控制台错误**；桌面 `go build` / `go test` 全绿。
 - 未覆盖：0.2.2 的 Cordis 4.1 / Loader 1.1 / PTC birpc / Session Projection 异步化等改动只在本仓库外部插件范围内验证过 tsc 与加载，没有做功能级回归。
 
+**2026-12-27 适配 0.3.0-rc.5（desktop v0.1.19）：**
+
+- 目标版本：npm `latest` = `@deepseek-ai/dsh@0.3.0-rc.5`（`next` 已有 `0.4.0-rc.1`，未选：它改 Cordis 4.3、服务键分隔符 `.`→`:`、`ctx.on()` 仅接受 EventOptions 等，且仍是 next 通道）。
+- **Node 门禁**：`engines.node ^24.22.3 || >=26.13.1`。壳从单一 floor 改为区间：24.x ≥ 24.22.3、25.x 跳过、26.x ≥ 26.13.1、27+ 放行；错误提示与 README（中英）/site 同步。实测 semver 与 `includePrerelease:true` 结果一致。上游 CLI 本身不强制 engines，壳是实际门禁。
+- **预装插件审计结论（全部保留，无退役，未改 README 插件清单）：**
+  - `open-editor` 0.1.1（不变）：0.3.0 原生 `dsh-host-open-in-app`/`dsh-client-ui-open-in-app` 只能打开已存在**目录**（文件 404）、无行号定位/自定义编辑器；`diff-review` 仍依赖其 `/open-editor/open` 行级打开，不能退役。
+  - `diff-review` 0.1.2→**0.1.3**：0.3.0 唯一破坏点是删除了 `@deepseek-ai/dsh-client-ui-settings-plugins` 包与 `settings.plugins.tab` slot；配置卡迁到 `settings.section`（id `diff-review`，order 30）。其余能力（git commit/push/PR、ctx.llm AI review、review-package 卡）保留。0.3.0 的代码审阅/本地变更在默认关闭的 `dsh-experimental-forge-bundle` 里，只能 stage/unstage/restore + 让 agent 建变更请求，无直接 commit/push/PR、无本地 AI review；默认 `ui-deliverables` 审阅 tab 只读。保留。
+  - `account-login` 0.1.3→**0.1.4**（仅 react peer 改 `^18.2.0 || ^19.0.0`）：桌面 Host Account→Relay 桥（`relay.codegoround.com` + `account_bridge.go`），上游 DeepSeek 账号与 0.3.0 新 Web 远程连接是另一套，无替代。
+  - `webview-compat` 0.1.1→**0.1.2**：0.3.0 `dsh-client-ui-sidebar-documentpreview/lib/client.pdf.js` 仍在模块级求值 `typeof Iterator.prototype.join`；`webserver/index-inject` 与 payload 形状未变。保留。
+  - `webview-links` 0.1.2→**0.1.3**：0.3.0 ui-chat `openExternalLink` 在 new-tab / 无 sidebar browser 时仍 `window.open(url,'_blank',...)`，markdown 仍输出 `target=_blank`；上游只在自家 Electron 的 `setWindowOpenHandler` 里处理，无 Wails 可复用 hook。保留。
+  - `webview-*` 的 `@deepseek-ai/dsh-host-webserver` peer 加 `|| ^0.3.0-rc.1`，`engines.node` 同步为 `^24.22.3 || >=26.13.1`；其余 3 个插件无 dsh peers/engines.dsh，天然通过兼容检查。
+- **启动方式修复（重要）**：上游 0.3.0 的 `dsh-file-reference`/`dsh-web` 的 `typert.host.js` import `zod` 却未声明依赖（0.4.0-rc.1 同样）。旧 `pnpm@11.7.0` GVS 隔离下 zod 不可解析 → `dsh: warning: 1 entry did not activate` + UI 6 条控制台错误（session/control、sessionStatus/follow、dynamicCordisRunner/inventory 等），侧边栏无会话。改为 `pnpm@11.28.5` + `--config.node-linker=hoisted`（dlx 与 cached 直连都干净）；`readyTimeout` 180s→**600s**（冷启动实测 296–414s）；CI smoke timeout 4m→12m。其余 CLI 参数（`web --no-open --host --port --trusted-host`）、就绪输出 `dsh web: http://127.0.0.1:<port>/?token=...`、env、`cordis.patch.yml` schema、`undo...` 行、`webserver/index-inject` 均未变。
+- **remote.go**：allowlist 去掉 0.3.0 已删除的 `session/canOpenWorkspacePath`、`session/modelCatalog`、`agentTeams/view|createTask|updateTask`；补 `models/catalog|initializeDefaultModel`、`desktopFiles/canOpen|applications`、`session/events|projections`、`userQuestions/answer|attachWait|holdTimeout|watchTimeout`、`fileUploads/upload`、`sessionStatus/follow|mark`、`workspace/archiveAllSessions|pinSession|unarchiveSession|unpinSession`。新增拒绝上游 0.3.0 的匿名远程连接入口：`/connect`、`/pairing/*`、根路径 `?login=`（非 /api 路径此前一律放行）。notify.go 的 mux/事件/sessionId 形状未变，未改。`remote.go` 的 allowPrivileged 语义不变。
+- **update.go**：`pinnedDSHPackage()` 只在 config.json 的 `dshVersion` **高于**编译 pin 时采用（老用户遗留的 `0.2.2-rc.1` 覆盖被忽略，避免新插件跑旧内核）；`SetDSHVersion` 拒绝低于编译 pin 的版本。
+- **验证**：见本次发布验证记录（隔离 `DSH_HOME` 真跑 0.3.0-rc.5 + 预装 5 插件，Chrome DevTools 零插件控制台错误；`go test ./...` / `go vet` 全绿）。0.4.0-rc.1 的迁移工作（Cordis 4.3、agent API、workflow/Ralph 移除等）留待其进入 latest。
+- **下次适配必查**：上游是否补上 zod 依赖声明（补了可去掉 hoisted 变通）；forge bundle 是否默认开启（会与 diff-review 重叠）；上游 open-in-app 是否支持文件/行号（会与 open-editor 重叠）；0.3.0 的 Web 远程连接 / DeepSeek 账号是否应取代本壳 LAN remote / account-login。
+
+---
+
+## 12. 应用本体自动更新（2026-11-09 开发，随 v0.1.19 于 2026-12-27 发布）
+
+**语义边界**：这里更新的是 dsh-desktop 应用本体（GitHub Release 产物），与 `update.go` 的「DSH 内核版本热更新」（npm registry → 切换 `dshVersion` → 重启 harness）是两套独立机制，事件名也分开（`app-update` vs `dsh-update`），不要混用。
+
+### 后端
+
+- `update_app.go`：`AppVersion` / `CheckAppUpdate` / `StartAppUpdate` 绑定 + `app-update` 事件。
+  - **探测**：HEAD `https://github.com/zsyu9779/dsh-desktop/releases/latest`，不跟随跳转，从 `Location: .../releases/tag/vX.Y.Z` 解析 tag。刻意不用 GitHub API（未认证 60 次/小时按 IP 限流，共享出口 IP 很容易打满）。
+  - **比较**：`compareAppVersions` 支持 semver 预发布元组规则；只比较稳定 Release。
+  - **产物名**：darwin `dsh-desktop-darwin-universal.zip`、windows `dsh-desktop.exe`、linux `dsh-desktop-linux-amd64.tar.gz`，与 `release.yml` / 官网下载页一致。
+  - **下载**：流式写盘 + Content-Length 完整性校验 + 1% 粒度进度事件；staging 在 `~/.dsh-desktop/updates/<version>/`。
+  - **安装（macOS）**：`ditto -x -k` 解压 → `codesign --verify --deep --strict` 失败即拒装 → 生成 `apply-update.sh` → setsid 启动辅助进程 → 应用退出后辅助进程把旧 bundle 移到 `.update-old`、`ditto` 新 bundle、失败回滚、`xattr -dr com.apple.quarantine`、`open -n` 重启，最后清理 staging。
+  - **安装（Windows/Linux）**：同样「退出后替换再启动」；Linux 用 `cp` + `mv`（运行中的旧 inode 不受影响），Windows 用 `move /Y` + `start`。
+  - **前置校验**：安装目录可写（temp 探针）、macOS 必须从 `.app` 运行、拒绝 `/Volumes/`（DMG 内运行）。
+- `update_helper_unix.go` / `update_helper_windows.go`：辅助进程脱离（`Setsid` / `DETACHED_PROCESS`），保证应用退出后还能替换文件。
+- **版本同步**：`wails.json` 的 `info.productVersion` ↔ `update_app.go` 的 `appVersion`；`TestAppVersionMatchesWailsJSON` 在漂移时失败。发版时两个一起改。
+
+### 前端
+
+- `frontend/index.html`：#app 内、#splash 之外、右下角新增 `#app-update`（`#btn-app-update`、dot、label、progress）。
+- `frontend/src/main.js`：`appUpdate*` 前缀的独立状态机（idle / checking / latest / available / downloading / installing / restarting / error）；`app-update` 事件订阅；ready 后 600ms 自动检查一次；点击 available 直接 `StartAppUpdate`，其它状态重新检查；所有绑定调用前做 typeof 守卫（旧构建静默降级）。
+- `frontend/src/style.css`：文件末尾追加 `.app-update*`（fixed 右下、z-index 40 > iframe 10、玻璃 pill、3px 进度条）。
+- **契约测试**：`TestAppUpdateFrontendContract` 读 `frontend/index.html` / `main.js`，钉住 DOM id 与绑定名，防止两端漂移。
+
+### 验证（2026-11-09）
+
+- `go test ./...` 全绿；`go vet ./...` 干净；新增文件 `gofmt` 干净。
+- `DSH_UPDATE_LIVE=1 go test -run TestCheckAppUpdateLive` 真实网络通过（当时 latest=v0.1.18、当前=0.1.19 → 无更新，符合预期）。
+- `wails build` 成功，自动生成 `AppVersion` / `CheckAppUpdate` / `StartAppUpdate` 绑定与 `main.appUpdateInfo` 模型。
+- 真实 release 产物验证 macOS 安装前置链路：下载 `dsh-desktop-darwin-universal.zip` → `ditto -x -k` → `codesign --verify --deep --strict` 通过、`CFBundleShortVersionString=0.1.18`。
+- **未做**：真机点击替换并重启（会杀掉当前 app 以及它承载的 agent session）；Windows/Linux 未真机验证（仅编译 + 脚本单测 + 语法检查）。
+
+### 注意
+
+- 发版必须在 GitHub Release 上传上面三个固定文件名产物，否则对应平台的自动更新会报「缺少产物」。
+- macOS 从 DMG 直接运行会拒绝自替换（会提示先拖入「应用程序」）；`/Applications` 需要当前用户可写。
+- 目前只对 macOS 做签名校验；Windows Authenticode / Linux 校验未做。若后续要更严格，可在 Release 附 SHA-256 清单并在下载后校验。
+- 未来若做「统一更新中心」，可把 `app-update` 与启动页的 `dsh-update` 合成一个面板；当前 DSH 内核更新入口仍在启动页。
+- 与 DSH 版本覆盖的关系（2026-12-27）：`update.go` 的 `dshVersion` 覆盖仅在高于编译 pin 时生效；旧版遗留的旧覆盖不再生效。应用本体自动更新（本节的 GitHub Release 替换）与 DSH 内核更新（启动页 / npm）仍是两套独立机制。

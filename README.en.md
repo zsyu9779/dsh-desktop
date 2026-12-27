@@ -28,7 +28,7 @@ Most DeepSeek Harness desktop shells are built on **Electron**. This project tak
 
 ## How it works
 
-- On launch, uses `npm exec` to bootstrap `pnpm@11.7.0`, then starts `@deepseek-ai/dsh@0.2.1-rc.2 web --no-open` on a managed port (prefers `3080`, falls back to a random port if taken)
+- On launch, uses `npm exec` to bootstrap `pnpm@11.28.5` (with a hoisted, npm-like `node_modules` layout) and starts `@deepseek-ai/dsh@0.3.0-rc.5 web --no-open` on a managed port (prefers `3080`, falls back to a random port if taken)
 - Polls the local Web UI until ready, then redirects the window to that address
 - Cleans up the entire process tree on exit (npm → pnpm → node → dsh); if the service exits unexpectedly, shows a native dialog and quits
 
@@ -42,7 +42,7 @@ All sessions, models, plugins, and settings are provided by upstream DeepSeek Ha
 - Launch splash: status, retry, open in browser, view logs
 - LAN phone remote: scan a QR code on the same Wi-Fi to control the current DeepSeek Harness from a mobile browser
 - Preinstalled plugins: ships open-editor, diff-review, account-login, webview-compat and webview-links into the DSH profile at launch, version-tracked and upgradeable; the file-changes, subagent-max and agent-preset-compat plugins an earlier release installed are removed on upgrade
-- Auto-installs and pins the DeepSeek Harness version
+- **One-click app auto-update**: a persistent "Check for updates" control in the bottom-right corner; one click downloads the newest GitHub Release, replaces the app and relaunches it (log: `~/.dsh-desktop/logs/update.log`)
 - Logs to `~/.dsh-desktop/logs/dsh.log`
 
 ## Phone remote (LAN)
@@ -70,10 +70,23 @@ Get the installer for your platform from [Releases](https://github.com/zsyu9779/
 > macOS packages have been signed with a Developer ID certificate and notarized since v0.1.9; if Gatekeeper still blocks the app, right-click it and choose "Open" to allow it, or run
 > `xattr -d com.apple.quarantine "/Applications/dsh-desktop.app"`.
 
+## App auto-update
+
+The app itself (not the bundled DSH runtime) updates from GitHub Releases. Once the DSH UI is ready, a compact **Check for updates** pill sits in the bottom-right corner; a silent check also runs on every launch.
+
+- **Check**: resolves the newest tag from the redirect of `https://github.com/zsyu9779/dsh-desktop/releases/latest` (no GitHub API, so the unauthenticated 60 req/hour rate limit does not apply) and compares it with the built-in `appVersion` using semver.
+- **Download**: picks the artifact for the current platform — macOS `dsh-desktop-darwin-universal.zip`, Windows `dsh-desktop.exe`, Linux `dsh-desktop-linux-amd64.tar.gz` — and verifies the transfer length.
+- **Install**: on macOS the downloaded bundle is verified with `codesign --verify --deep --strict`, then a detached helper process replaces `.app` after the app exits (rolling back to the previous bundle on failure) and reopens it. Windows and Linux use the same exit-then-replace-then-relaunch pattern.
+- **On failure**: the current version is kept, the button shows a retryable error state, and details go to `~/.dsh-desktop/logs/update.log`.
+
+Limitations: macOS requires running from a writable `.app` (updating while running from a DMG is refused); release assets must use the pinned file names; prerelease versions are not considered.
+
+> Auto-update relies on the pinned release asset names. When releasing, bump both `wails.json` (`info.productVersion`) and the `appVersion` constant in `update_app.go`; `go test -run TestAppVersionMatchesWailsJSON` fails when the pair drifts.
+
 ## Requirements
 
 - Go 1.23+
-- Node.js 24.9+ (upstream DSH 0.2.2 requires Node.js 24.9 or newer)
+- Node.js 24.22.3+ (24.x) or 26.13.1+ (Node.js 25.x is not supported; upstream DSH 0.3.0 declares `^24.22.3 || >=26.13.1`)
 - Wails v2: `go install github.com/wailsapp/wails/v2/cmd/wails@latest`
 
 ## Build
@@ -97,6 +110,8 @@ Push a `v*` tag to trigger GitHub Actions to build and publish macOS / Windows /
 git tag v0.1.7
 git push origin v0.1.7
 ```
+
+For an app release, bump both `wails.json` (`info.productVersion`) and the `appVersion` constant in `update_app.go` (`TestAppVersionMatchesWailsJSON` enforces the pair), and make sure the Release carries the three pinned asset names — otherwise auto-update fails on that platform.
 
 ## Configuration (environment variables)
 
