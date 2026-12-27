@@ -9,15 +9,16 @@ Official upstream: https://github.com/deepseek-ai/deepseek-harness
 
 ## Verified project facts
 
-- Current desktop version: 0.1.18, published 2026-11-09.
-- Pinned upstream package: @deepseek-ai/dsh@0.2.2-rc.1.
+- Current desktop version: 0.1.19, published 2026-12-27.
+- Pinned upstream package: @deepseek-ai/dsh@0.3.0-rc.5.
 - Platforms: macOS universal, Windows amd64, Linux amd64.
-- Release packages are approximately 4–11 MB; exact v0.1.18 sizes are listed on GitHub Releases after the automated build completes.
-- Runtime requirement: Node.js 24.9 or later, with npm.
+- Release packages are approximately 4–11 MB; exact v0.1.19 sizes are listed on GitHub Releases after the automated build completes.
+- Runtime requirement: Node.js 24.22.3+ (24.x) or 26.13.1+, with npm; Node.js 25.x is not supported (upstream DSH 0.3.0 declares engines.node ^24.22.3 || >=26.13.1 and the desktop shell enforces it at startup).
 - Desktop stack: Go and Wails, using the operating system WebView.
 - The project does not fork or reimplement the upstream DSH Web UI.
 - The shell manages environment checks, startup, local port selection, readiness, logs and process cleanup.
-- Version 0.1.18 pins the upstream runtime to 0.2.2-rc.1 and raises the Node.js floor to 24.9, matching that release's engines.node requirement: the 22.x line, Node.js 23 and 24.0-24.8 are no longer supported by the desktop shell. Preinstalled plugins (open-editor, diff-review, account-login, webview-compat, webview-links) are unchanged and were re-verified against 0.2.2-rc.1: their dsh compatibility ranges still pass the runtime preflight, and diff-review is byte-for-byte the same bundle. diff-review is scoped to its git working-tree review (staged/unstaged, accept/revert, commit/push/PR, AI review), because upstream's built-in changed-files card covers the session-change review. webview-compat defines the Iterator global older WebKit lacks; webview-links routes external session links to the system browser. The agent-preset-compat, file-changes and subagent-max plugins are removed on upgrade.
+- Version 0.1.19 pins the upstream runtime to 0.3.0-rc.5 and requires Node.js 24.22.3+ (24.x) or 26.13.1+ (Node.js 25.x is not supported): DSH 0.3.0 declares engines.node ^24.22.3 || >=26.13.1 and the desktop shell's environment gate enforces that range. Launch uses npm exec to bootstrap pnpm@11.28.5 and runs pnpm --config.node-linker=hoisted dlx @deepseek-ai/dsh@0.3.0-rc.5 web --no-open; the hoisted layout is a workaround because DSH 0.3.0's typert.host.js imports an undeclared zod, which pnpm's default isolated layout cannot resolve. A first cold start downloads about 660 packages and can take several minutes (launch timeout 10 minutes / readyTimeout 600s); cached warm launches return in seconds. All five preinstalled plugins are kept and none are retired: open-editor 0.1.1, diff-review 0.1.3, account-login 0.1.4, webview-compat 0.1.2 and webview-links 0.1.3. diff-review's settings card moved to settings.section because DSH 0.3.0 removed settings.plugins.tab; account-login now declares a React 19 peer; webview-compat and webview-links add a ^0.3.0-rc.1 DSH peer and new Node engines. diff-review remains unique because DSH 0.3.0's own code review and local-changes support lives in an opt-in experimental forge bundle; open-editor is still needed for open-at-line, webview-compat for Iterator helpers, and webview-links for Wails window.open. The desktop shell's remote.go allowlist is updated for the 0.3.0 API (models/catalog, desktopFiles/canOpen, session/events, userQuestions/* and others) and blocks upstream's new /connect, /pairing/* and ?login= routes over the LAN proxy; the phone-remote entry is still hidden in the UI. Stale config.json dshVersion overrides older than the compiled pin are now ignored so existing users do not stay on 0.2.2-rc.1, and SetDSHVersion rejects versions below the compiled pin.
+- Version 0.1.19 adds in-app self-update from GitHub Releases: a persistent Check for updates pill in the bottom-right corner checks the https://github.com/zsyu9779/dsh-desktop/releases/latest redirect (no GitHub API, so no API rate limit), downloads the platform asset (macOS dsh-desktop-darwin-universal.zip, Windows dsh-desktop.exe, Linux dsh-desktop-linux-amd64.tar.gz), verifies the transfer length, and installs it. On macOS the bundle passes codesign verification, then a detached helper swaps the bundle after the app exits and relaunches it; Windows and Linux use the same replace-and-relaunch pattern. Progress is logged to ~/.dsh-desktop/logs/update.log; prerelease versions are not compared. Self-update replaces only the desktop app, not the pinned DSH runtime.
 - The project is not affiliated with DeepSeek AI.
 - macOS packages are signed with a Developer ID certificate and notarized; Windows executables are not code-signed.
 - License: MIT.
@@ -31,6 +32,7 @@ Official upstream: https://github.com/deepseek-ai/deepseek-harness
 - [Frequently asked questions](https://zsyu9779.github.io/dsh-desktop/faq/)
 - [Troubleshooting](https://zsyu9779.github.io/dsh-desktop/troubleshooting/)
 - [Chinese overview / 中文说明](https://zsyu9779.github.io/dsh-desktop/zh/)
-- [v0.1.18 release notes](https://zsyu9779.github.io/dsh-desktop/releases/v0.1.18/)
+- [v0.1.19 release notes](https://zsyu9779.github.io/dsh-desktop/releases/v0.1.19/)
+- [v0.1.18 release notes](https://zsyu9779.github.io/dsh-desktop/releases/v0.1.18/) (historical)
 
-Last reviewed: 2026-09-24.
+Last reviewed: 2026-12-27.

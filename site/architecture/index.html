@@ -18,11 +18,11 @@
 ├── native window and application lifecycle
 ├── environment checks and local log
 ├── loopback port selection and readiness probe
-└── npm exec → pnpm dlx @deepseek-ai/dsh@0.2.2-rc.1 web --no-open
+└── npm exec → pnpm --config.node-linker=hoisted dlx @deepseek-ai/dsh@0.3.0-rc.5 web --no-open
     └── node / dsh
         └── official Web UI on 127.0.0.1:&lt;port&gt;</pre>
       <h2>Startup sequence</h2>
-      <ol><li>Locate a compatible Node.js installation and npm on the user's machine.</li><li>Select port 3080 or another available loopback port.</li><li>Use npm to bootstrap the pinned pnpm launcher, then start the pinned <code>@deepseek-ai/dsh</code> package with application-specific caches.</li><li>Probe the local HTTP endpoint until it becomes ready.</li><li>Load the official Web UI inside the preserved Wails window.</li><li>Show startup status and logs if the runtime cannot become ready.</li></ol>
+      <ol><li>Locate a compatible Node.js installation (24.22.3+ on the 24.x line, or 26.13.1+; Node.js 25.x is not supported) and npm on the user's machine.</li><li>Select port 3080 or another available loopback port.</li><li>Use npm to bootstrap the pinned <code>pnpm@11.28.5</code> launcher with a hoisted <code>node_modules</code> layout, then start the pinned <code>@deepseek-ai/dsh@0.3.0-rc.5</code> package with application-specific caches.</li><li>Probe the local HTTP endpoint until it becomes ready. A first cold start downloads about 660 packages and the wait is bounded at 10 minutes (readyTimeout 600s); cached warm launches return in seconds.</li><li>Load the official Web UI inside the preserved Wails window.</li><li>Show startup status and logs if the runtime cannot become ready.</li></ol>
       <h2>Shutdown sequence</h2>
       <p>On a normal application exit, the host terminates the complete process group or process tree created by <code>npm → pnpm → node → dsh</code>. Platform-specific implementations handle Unix-like systems and Windows separately.</p>
       <h2>Ownership boundary</h2>
