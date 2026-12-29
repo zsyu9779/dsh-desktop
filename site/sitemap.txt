@@ -16,3 +16,4 @@ https://zsyu9779.github.io/dsh-desktop/releases/v0.1.16/
 https://zsyu9779.github.io/dsh-desktop/releases/v0.1.18/
 https://zsyu9779.github.io/dsh-desktop/releases/v0.1.19/
 https://zsyu9779.github.io/dsh-desktop/releases/v0.1.20/
+https://zsyu9779.github.io/dsh-desktop/releases/v0.1.21/
