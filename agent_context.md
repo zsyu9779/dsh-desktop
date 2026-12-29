@@ -322,4 +322,5 @@ M1 的「单 token + 明文 HTTP + 全权限」升级为：
 - `go test ./...` 全绿（14.3s）；`go vet ./...` 干净；`gofmt -l` 无输出。
 - 新增/更新单测全绿：`TestEmbeddedProxyAcceptsBrowserCapabilityWithoutUserinfo`、`TestEmbeddedProxyCrossSiteCapabilityExceptionIsScoped`、`TestWaitReadyRejectsForbiddenIframePage`、`TestProbeBrowserUIRequiresHTML`、`TestWaitReadyDoesNotAcceptUnauthorizedBareURL`。
 - 隔离 `DSH_HOME`：真实 `@deepseek-ai/dsh@0.3.0-rc.5` + 预装 5 插件，经新 `probeBrowserUI` 的 capability URL 探测在约 2.5s（warm cache）到达 ready；日志无「嵌入页面尚未就绪」、无 typert 警告，出现「桌面嵌入页面已连接」。
-- 发布 v0.1.20（GitHub Release + site snapshot）；打包后 app 原生 WebView 冒烟结果见下（发布后补记）。
+- 打包后 app 原生 WebView 冒烟：本地 `wails build -platform darwin/arm64` 的 `build/bin/dsh-desktop.app`（v0.1.20，隔离 `DSH_HOME`/`DSH_DESKTOP_STATE`/`DSH_WORKSPACE`）启动成功；preinstall 5 插件 → 0.3.0 约 2s 就绪 → `桌面嵌入页面已连接`；`WebKit.Networking`（29921）与嵌入代理端口 127.0.0.1:64332 建立 ESTABLISHED 连接、app 同时连着 harness 127.0.0.1:64311，确认 WKWebView 经 capability URL 实际加载了 DSH UI（不是 Chrome）。cua 截图/可访问性授权请求超时，未做自动截图断言；用户正在使用的 Codex 本地修复版 0.1.19（同一 Sec-Fetch-Site 修复）实机可用。
+- 发布：v0.1.20 tag → GitHub Actions（macos-15-intel universal / windows / linux）→ GitHub Release；site 快照 v0.1.20 随后更新。

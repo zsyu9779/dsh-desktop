@@ -15,6 +15,7 @@
     <section class="section"><div class="prose">
       <h2>Local service exposure</h2>
       <p>The desktop app always starts DSH itself on a loopback address. Phone remote is off by default; when the Owner explicitly enables it, the desktop shell opens a self-signed HTTPS proxy on the LAN. Devices must complete one-time QR Pairing and use a revocable Device credential. Paired Devices can be revoked individually, and sensitive settings/credential methods remain behind a separate Host-side grant. The phone-remote entry is still hidden in the UI; the panel, pairing and relay code remain in place.</p>
+      <p>The embedded proxy used by the WebView keeps DSH 0.3.0's Fetch Metadata check intact for normal API traffic: it removes <code>Sec-Fetch-Site</code> only for the capability-bearing iframe entry document (<code>GET /</code>, <code>Sec-Fetch-Site: cross-site</code>, <code>Sec-Fetch-Dest: iframe</code> or absent). Requests to other paths, other methods or without the capability keep their headers and are still rejected by upstream.</p>
       <h2>What the desktop shell can access</h2>
       <p>The Go host starts a local process, opens the embedded Web UI, reads startup output and writes its own log. Project files, tools, model credentials, sessions and plugins are managed by the upstream Harness runtime rather than reimplemented by this shell.</p>
       <h2>Data locations</h2>

@@ -32,7 +32,7 @@
     "applicationCategory": "DeveloperApplication",
     "applicationSubCategory": "AI coding agent desktop client",
     "operatingSystem": ["macOS", "Windows", "Linux"],
-    "softwareVersion": "0.1.19",
+    "softwareVersion": "0.1.20",
     "isAccessibleForFree": true,
     "license": "https://opensource.org/license/mit",
     "codeRepository": "https://github.com/zsyu9779/dsh-desktop",
@@ -74,7 +74,7 @@
         <h1>Harness power.<br><em>Desktop weight.</em></h1>
         <p class="lede">A lightweight Wails desktop shell for the official DeepSeek Harness Web UI. Native window, managed lifecycle, and three-platform releases—without a bundled browser runtime.</p>
         <div class="actions">
-          <a class="button button-primary" href="download/">Download v0.1.19</a>
+          <a class="button button-primary" href="download/">Download v0.1.20</a>
           <a class="button button-secondary" href="https://github.com/zsyu9779/dsh-desktop">View source</a>
         </div>
         <p class="microcopy">Requires Node.js 24.22.3+ (24.x) or 26.13.1+ (25.x not supported) · MIT licensed · Not affiliated with DeepSeek</p>
@@ -160,7 +160,7 @@
           <span class="section-kicker">Download</span>
           <div>
             <h2>One release. Three platforms.</h2>
-            <p class="section-intro">Version 0.1.19 moves the pinned upstream runtime to <code>@deepseek-ai/dsh@0.3.0-rc.5</code>, requires Node.js 24.22.3+ (24.x) or 26.13.1+ (Node.js 25.x is not supported), and adds in-app self-update: a “Check for updates” pill checks GitHub Releases, downloads the platform asset and relaunches into the new version. All five preinstalled plugins are kept (two gained 0.3.0 peers and new Node engines), and a first cold start now downloads about 660 packages, so the launch timeout is 10 minutes. Packages are built by GitHub Actions from the public source.</p>
+            <p class="section-intro">Version 0.1.20 is a black-screen hotfix for v0.1.19 on <code>@deepseek-ai/dsh@0.3.0-rc.5</code>: the embedded proxy now clears <code>Sec-Fetch-Site: cross-site</code> only for the capability-bearing iframe entry document, and readiness requires the application HTML instead of a bare 401/200. The DSH pin, Node.js 24.22.3+ (24.x) or 26.13.1+ requirement (Node.js 25.x is not supported), all five preinstalled plugins and in-app self-update are unchanged. Packages are built by GitHub Actions from the public source.</p>
           </div>
         </div>
         <div class="download-grid">
@@ -221,7 +221,7 @@ window · launch · logs · shutdown</pre>
       <div class="footer-column">
         <strong>Project</strong>
         <a href="download/">Download</a>
-        <a href="releases/v0.1.19/">v0.1.19 notes</a>
+        <a href="releases/v0.1.20/">v0.1.20 notes</a>
         <a href="https://github.com/zsyu9779/dsh-desktop">GitHub</a>
       </div>
       <div class="footer-column">
