@@ -23,7 +23,7 @@ import (
 // the public version from wails.json (info.productVersion) when it writes the
 // platform bundle, and the Go side needs the same number for the update check,
 // so TestAppVersionMatchesWailsJSON keeps the pair in sync.
-const appVersion = "0.1.19"
+const appVersion = "0.1.20"
 
 const (
 	// appReleaseProject is the GitHub repository that publishes dsh-desktop.

@@ -203,7 +203,7 @@ git tag v0.1.7
 git push origin v0.1.7
 ```
 
-更新 DeepSeek Harness 版本时，请修改 `dsh.go` 中的 `dshPackage` 常量并完成真实启动测试。
+更新 DeepSeek Harness 版本时，请修改 `dsh.go` 中的 `dshPackage` 常量，并按 `AGENTS.md` 的版本适配流程完成发布前必检：对比上游 HTTP 鉴权 / Fetch Metadata 变化、真实 WKWebView 请求头回归测试、HTML 就绪探测，以及用打包后的 app 做原生 WebView 冒烟（会话列表、输入框、模型选择器）。详见 `agent_context.md` §13。
 
 发布应用本体新版本时，请同时更新 `wails.json` 的 `info.productVersion` 与 `update_app.go` 的 `appVersion`（`TestAppVersionMatchesWailsJSON` 会校验两者一致），并确认 GitHub Release 中三个固定文件名产物齐全，否则对应平台的自动更新会失败。
 

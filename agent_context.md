@@ -1,7 +1,7 @@
 # Agent Context（多 session 交接上下文）
 
 > 本文件记录 dsh-desktop 项目「手机远程操控」这一工作线的完整上下文，供后续 session（人或 agent）快速接续。
-> 最后更新：v0.1.19（应用本体自动更新 + 适配 DSH 0.3.0-rc.5）发布时（2026-12-27）。
+> 最后更新：v0.1.20（修复 DSH 0.3.0-rc.5 iframe 黑屏）发布时（2026-12-28）。
 
 ---
 
@@ -30,6 +30,7 @@
 - **未跟踪的本地文档**（按用户隐私要求保持未提交，是否提交由用户定）：`CONTEXT.md`、`docs/adr/`、`docs/agents/`、`AGENTS.md`、`docs/remote-control-plan.md`。
 - **可删残留**：`session-522.jsonl.zstd.orig.bak`（未跟踪，非本工作线产物）。
 - **v0.1.19 已发布（2026-12-27）**，同时包含两条工作线：(a) 应用本体自动更新（2026-11-09 开发，见 §12）；(b) 适配 DSH 0.3.0-rc.5（Node 门禁、pnpm hoisted、readyTimeout、插件与 remote allowlist，见 §11 末尾）。
+- **v0.1.20 已发布（2026-12-28）**：修复 v0.1.19 在 DSH 0.3.0-rc.5 下的 iframe 黑屏（`forbidden`）——`embedded_proxy.go` 仅对 capability 鉴权的 iframe 首页 GET 移除 `Sec-Fetch-Site`，`waitReady` 增加 HTML 就绪探测；事故复盘与发布前必检项见 §13。v0.1.19 因该缺陷被取代（tag 保留）。
 - **应用本体自动更新已实现**（2026-11-09，随 v0.1.19 发布）：主界面右下角常驻更新按钮，点击下载 GitHub Release 最新产物、替换并重启应用；与启动页的 DSH 内核热更新互相独立。细节与验证见 §12。
 - **「手机远程」入口暂时隐藏**（2026-11-09，用户要求「暂时用不到」）：`frontend/src/main.js` 里 `REMOTE_PANEL_ENTRY_ENABLED = false` 让右上角悬浮入口不再出现；面板 / 配对 / relay 逻辑一行未删。恢复入口只需把开关改回 `true`，再 `cd frontend && npm run build` + `wails build`。
 
@@ -169,6 +170,13 @@ M1 的「单 token + 明文 HTTP + 全权限」升级为：
 4. 保留的插件核对 peer 范围能否满足新版本（semver 预发布元组规则：跨 minor 的 rc 不满足 `^0.1.5-rc.1`），不能就更新 + 重建 client bundle；
 5. 审计结论记回本节。
 
+**发布前必检项（2026-12-28 v0.1.19 黑屏事故后新增，必做）：**
+
+6. **对比新旧版本的 HTTP 鉴权与来源校验**：上游 `isTrustedApiRequest`、Cookie、Origin / Referer、Fetch Metadata（`Sec-Fetch-Site` / `Sec-Fetch-Dest` / `Sec-Fetch-Mode`）、WebSocket 握手与 CSP；确认 `embedded_proxy.go` / `remote.go` 的改写仍兼容。
+7. **真实 WKWebView 请求头回归测试**：`Sec-Fetch-Site: cross-site` + `Sec-Fetch-Dest: iframe`；例外只给 capability 首页 GET，其他路径 / 方法 / 无 capability 仍须拒绝。
+8. **HTML 就绪判定**：`waitReady` 经 capability URL（`probeBrowserUI`）拿到 200 + HTML 才算 ready；401 / 403 / 错误页不算。
+9. **打包后 app 的原生 WebView 冒烟**：确认会话列表、输入框、模型选择器正常加载。**服务启动成功 ≠ 应用可用**。详见 §13。
+
 **2026-09-24 对 0.1.7-rc.1 的审计（尚未实施，待适配）：**
 
 - `agent-preset-compat`：**已于 2026-09-24 退役**（移入 `retiredPlugins`，`plugins/agent-preset-compat/` 已删）。peer 依赖 `@deepseek-ai/dsh-agent-presets` 已停更（最后版本 0.1.6-alpha.2），0.1.7 改用单数 `@deepseek-ai/dsh-agent-preset`，且 preset 改由插件组合包声明——与它「复制旧目录 preset」的机制冲突。
@@ -239,6 +247,7 @@ M1 的「单 token + 明文 HTTP + 全权限」升级为：
 - **update.go**：`pinnedDSHPackage()` 只在 config.json 的 `dshVersion` **高于**编译 pin 时采用（老用户遗留的 `0.2.2-rc.1` 覆盖被忽略，避免新插件跑旧内核）；`SetDSHVersion` 拒绝低于编译 pin 的版本。
 - **验证**：见本次发布验证记录（隔离 `DSH_HOME` 真跑 0.3.0-rc.5 + 预装 5 插件，Chrome DevTools 零插件控制台错误；`go test ./...` / `go vet` 全绿）。0.4.0-rc.1 的迁移工作（Cordis 4.3、agent API、workflow/Ralph 移除等）留待其进入 latest。
 - **下次适配必查**：上游是否补上 zod 依赖声明（补了可去掉 hoisted 变通）；forge bundle 是否默认开启（会与 diff-review 重叠）；上游 open-in-app 是否支持文件/行号（会与 open-editor 重叠）；0.3.0 的 Web 远程连接 / DeepSeek 账号是否应取代本壳 LAN remote / account-login。
+- **⚠️ v0.1.19 发布后黑屏事故（v0.1.20 修复）**：漏审了 0.3.0 `dsh-client-connection` 的 `isTrustedApiRequest` 新增 `Sec-Fetch-Site: cross-site` 拒绝；Wails 以 iframe 从 `wails://wails` 跨站加载 127.0.0.1 的桌面代理，代理未移除该头 → 首页 403 `forbidden`。v0.1.20 仅对 capability 鉴权的 iframe 首页 GET 移除该头，并给 `waitReady` 增加 `probeBrowserUI`（HTTP 200 + HTML）。复盘与发布前必检项见 §13。
 
 ---
 
@@ -281,3 +290,36 @@ M1 的「单 token + 明文 HTTP + 全权限」升级为：
 - 目前只对 macOS 做签名校验；Windows Authenticode / Linux 校验未做。若后续要更严格，可在 Release 附 SHA-256 清单并在下载后校验。
 - 未来若做「统一更新中心」，可把 `app-update` 与启动页的 `dsh-update` 合成一个面板；当前 DSH 内核更新入口仍在启动页。
 - 与 DSH 版本覆盖的关系（2026-12-27）：`update.go` 的 `dshVersion` 覆盖仅在高于编译 pin 时生效；旧版遗留的旧覆盖不再生效。应用本体自动更新（本节的 GitHub Release 替换）与 DSH 内核更新（启动页 / npm）仍是两套独立机制。
+
+---
+
+## 13. v0.1.19 黑屏事故复盘与发布前必检项（2026-12-28，v0.1.20 修复）
+
+### 现象与根因
+
+- 升级到 v0.1.19（DSH 0.3.0-rc.5）后，启动窗口黑屏，左上角 `forbidden`，应用不可用。
+- 根因：0.3.0 的 `@deepseek-ai/dsh-client-connection` `isTrustedApiRequest()` 新增 `if (header(request.headers, "sec-fetch-site") === "cross-site") return false;`。Wails 以 `wails://wails` 页面 iframe 跨站加载本地反向代理（127.0.0.1），WKWebView 对 iframe 导航带 `Sec-Fetch-Site: cross-site`。`embedded_proxy.go` 已处理 Host / Origin / Referer / Cookie，但没处理 `Sec-Fetch-Site` → 上游 403。
+- 为什么没拦住：适配时只审计了 CLI、插件、`webserver/index-inject`、Remote API allowlist，**没对比上游 HTTP 来源校验**；代理测试只发普通 `http.Client` 请求，没带 WKWebView 真实 iframe 头；`waitReady` 只探测上游裸端口（401/200），看到 browserURL 已发布就判 ready；Chrome DevTools 走的是顶层页面加载（不是跨站 iframe），没有复现。
+- 教训：**上游服务启动成功 ≠ 桌面应用可用**。版本适配的验收终点必须是用户能正常使用桌面端（打包后的 app + 原生 WebView）。
+
+### 修复（v0.1.20）
+
+- `embedded_proxy.go`：新增 `isCapabilityIframeEntry` —— 只有「有效 query capability + GET + 路径 `/` + `Sec-Fetch-Site: cross-site` + `Sec-Fetch-Dest` 为 `iframe` 或缺省（部分 WebKit 不发 Dest）」时删除 `Sec-Fetch-Site`。其它路径 / 方法 / 无 capability 请求保留 Fetch Metadata，仍由上游来源校验拒绝。
+- `dsh.go`：`waitReady` 在 bare upstream 可用后，再用 `probeBrowserUI(ctx, browserURL)` 以 WKWebView 的 iframe 头（`Sec-Fetch-Site: cross-site`、`Sec-Fetch-Dest: iframe`、`Sec-Fetch-Mode: navigate`、`Sec-Fetch-User: ?1`、`Referer: wails://wails/`）请求 WebView 实际会加载的 capability URL；要求 HTTP 200 + `text/html` + body 含 `<html`，否则继续等（日志「嵌入页面尚未就绪: ...」），**401/403/错误页不再算就绪**。
+- 测试：`TestEmbeddedProxyAcceptsBrowserCapabilityWithoutUserinfo` 加真实 WKWebView 头与「声明后无 capability 的跨站请求仍 403」；新增 `TestEmbeddedProxyCrossSiteCapabilityExceptionIsScoped`（其他路径、POST、无 Dest 的边界）、`TestWaitReadyRejectsForbiddenIframePage`、`TestProbeBrowserUIRequiresHTML`；`TestWaitReadyDoesNotAcceptUnauthorizedBareURL` 的 fake server 改为 capability URL 返回 HTML。
+- 版本：`wails.json` + `update_app.go` → 0.1.20。
+
+### 发布前必检项（以后每次 DSH 版本适配都要做）
+
+1. 对比新旧版本 HTTP 鉴权、Cookie、Origin、Fetch Metadata（`Sec-Fetch-Site` / `Sec-Fetch-Dest` / `Sec-Fetch-Mode` 等）、WebSocket 与 CSP 策略；逐项确认 `embedded_proxy.go` / `remote.go` 仍兼容。
+2. 用真实浏览器 / WKWebView 请求头补充代理兼容性回归测试。
+3. 首页必须返回正常 HTML 才算就绪；拒绝把 401、403 等错误页当启动成功。
+4. 用打包后的 app 做原生 WebView 冒烟测试，确认会话列表、输入框、模型选择器正常加载（Chrome / 浏览器通过不算）。
+5. 以上检查写进 `AGENTS.md` 的「dsh 版本适配」流程与本节；结论与证据写回 §11。
+
+### v0.1.20 验证记录
+
+- `go test ./...` 全绿（14.3s）；`go vet ./...` 干净；`gofmt -l` 无输出。
+- 新增/更新单测全绿：`TestEmbeddedProxyAcceptsBrowserCapabilityWithoutUserinfo`、`TestEmbeddedProxyCrossSiteCapabilityExceptionIsScoped`、`TestWaitReadyRejectsForbiddenIframePage`、`TestProbeBrowserUIRequiresHTML`、`TestWaitReadyDoesNotAcceptUnauthorizedBareURL`。
+- 隔离 `DSH_HOME`：真实 `@deepseek-ai/dsh@0.3.0-rc.5` + 预装 5 插件，经新 `probeBrowserUI` 的 capability URL 探测在约 2.5s（warm cache）到达 ready；日志无「嵌入页面尚未就绪」、无 typert 警告，出现「桌面嵌入页面已连接」。
+- 发布 v0.1.20（GitHub Release + site snapshot）；打包后 app 原生 WebView 冒烟结果见下（发布后补记）。

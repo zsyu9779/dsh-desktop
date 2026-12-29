@@ -202,6 +202,10 @@ func TestEmbeddedProxyAcceptsBrowserCapabilityWithoutUserinfo(t *testing.T) {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
+		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			http.Error(w, "forbidden", 403)
+			return
+		}
 		if _, err := r.Cookie(cookieName); err != nil {
 			http.Error(w, "authentication required", http.StatusUnauthorized)
 			return
@@ -253,6 +257,16 @@ func TestEmbeddedProxyAcceptsBrowserCapabilityWithoutUserinfo(t *testing.T) {
 	if req.Header.Get("Authorization") != "" {
 		t.Fatal("browser-shaped request must not carry Authorization")
 	}
+	// Headers of the real WKWebView iframe navigation: the Wails origin is a
+	// different site from the loopback proxy, so Fetch Metadata marks the
+	// request cross-site.
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.Header.Set("Sec-Fetch-Dest", "iframe")
+	req.Header.Set("Sec-Fetch-Mode", "navigate")
+	req.Header.Set("Sec-Fetch-User", "?1")
+	req.Header.Set("Upgrade-Insecure-Requests", "1")
+	req.Header.Set("Referer", "wails://wails/")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 	resp, err := plain.Do(req)
 	if err != nil {
 		t.Fatalf("browser-shaped request: %v", err)
@@ -261,6 +275,130 @@ func TestEmbeddedProxyAcceptsBrowserCapabilityWithoutUserinfo(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK || string(body) != "authenticated DSH" {
 		t.Fatalf("browser-shaped response = %d %q", resp.StatusCode, body)
+	}
+	// Claiming the listener must not exempt subsequent cross-site loads. Drop
+	// the Wails referer so the request reaches DSH's own source policy (the
+	// proxy would otherwise reject it earlier with 401).
+	other, _ := http.NewRequest(http.MethodGet, uncredentialed.String(), nil)
+	other.Header = req.Header.Clone()
+	other.Header.Del("Referer")
+	blocked, err := plain.Do(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocked.Body.Close()
+	if blocked.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-site request without capability = %d", blocked.StatusCode)
+	}
+}
+
+// The cross-site exception is scoped to the capability-bearing iframe entry
+// document: only that GET "/" may drop Sec-Fetch-Site. Fetches made after the
+// document loads stay same-origin, and every other cross-site request is still
+// rejected by DSH's own source policy.
+func TestEmbeddedProxyCrossSiteCapabilityExceptionIsScoped(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("token") == "one-time" {
+			http.SetCookie(w, &http.Cookie{Name: "dsh-auth-test", Value: "session", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		if _, err := r.Cookie("dsh-auth-test"); err != nil {
+			http.Error(w, "authentication required", http.StatusUnauthorized)
+			return
+		}
+		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, "<!doctype html><html><body>DSH</body></html>")
+	}))
+	t.Cleanup(upstream.Close)
+
+	authenticatedURL, _ := url.Parse(upstream.URL + "/?token=one-time")
+	proxy, err := newEmbeddedProxy(context.Background(), authenticatedURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(proxy.Close)
+	browserURL, err := url.Parse(proxy.BrowserURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jar, _ := cookiejar.New(nil)
+	browser := &http.Client{Transport: &http.Transport{Proxy: nil}, Jar: jar}
+
+	// 1) The capability-bearing iframe entry document is allowed through.
+	entry, _ := http.NewRequest(http.MethodGet, browserURL.String(), nil)
+	entry.Header.Set("Sec-Fetch-Site", "cross-site")
+	entry.Header.Set("Sec-Fetch-Dest", "iframe")
+	entry.Header.Set("Sec-Fetch-Mode", "navigate")
+	entry.Header.Set("Sec-Fetch-User", "?1")
+	entry.Header.Set("Referer", "wails://wails/")
+	resp, err := browser.Do(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("capability iframe entry status = %d, want 200", resp.StatusCode)
+	}
+
+	// 2) Once the document is loaded, an ordinary same-origin fetch (local
+	// cookie, no capability) still reaches the app.
+	sameOrigin, _ := http.NewRequest(http.MethodGet, "http://"+browserURL.Host+"/api/session/list", nil)
+	sameOrigin.Header.Set("Sec-Fetch-Site", "same-origin")
+	sameOriginResp, err := browser.Do(sameOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = sameOriginResp.Body.Close()
+	if sameOriginResp.StatusCode != http.StatusOK {
+		t.Fatalf("same-origin fetch after entry = %d, want 200", sameOriginResp.StatusCode)
+	}
+
+	// 3) The same capability on another path is not an entry document: the
+	// cross-site marker stays and DSH rejects it.
+	otherPath := *browserURL
+	otherPath.Path = "/api/session/list"
+	otherReq, _ := http.NewRequest(http.MethodGet, otherPath.String(), nil)
+	otherReq.Header.Set("Sec-Fetch-Site", "cross-site")
+	otherReq.Header.Set("Sec-Fetch-Dest", "empty")
+	otherReq.Header.Set("Sec-Fetch-Mode", "cors")
+	otherResp, err := browser.Do(otherReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = otherResp.Body.Close()
+	if otherResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-site capability request to another path = %d, want 403", otherResp.StatusCode)
+	}
+
+	// 4) The exception is GET-only: a cross-site POST to the root stays blocked.
+	postReq, _ := http.NewRequest(http.MethodPost, browserURL.String(), nil)
+	postReq.Header.Set("Sec-Fetch-Site", "cross-site")
+	postReq.Header.Set("Sec-Fetch-Dest", "iframe")
+	postResp, err := browser.Do(postReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = postResp.Body.Close()
+	if postResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-site POST to root = %d, want 403", postResp.StatusCode)
+	}
+
+	// 5) WebKit builds that omit Sec-Fetch-Dest still get the entry exception.
+	noDest, _ := http.NewRequest(http.MethodGet, browserURL.String(), nil)
+	noDest.Header.Set("Sec-Fetch-Site", "cross-site")
+	noDestResp, err := browser.Do(noDest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = noDestResp.Body.Close()
+	if noDestResp.StatusCode != http.StatusOK {
+		t.Fatalf("capability entry without Sec-Fetch-Dest = %d, want 200", noDestResp.StatusCode)
 	}
 }
 

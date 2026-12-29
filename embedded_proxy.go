@@ -174,6 +174,12 @@ func newEmbeddedProxy(ctx context.Context, authenticatedURL *url.URL) (*embedded
 				SameSite: http.SameSiteStrictMode,
 			})
 		}
+		// WKWebView loads the loopback iframe from the Wails origin. DSH 0.3.0's
+		// isTrustedApiRequest rejects Sec-Fetch-Site: cross-site, so only the
+		// capability-bearing iframe entry document may cross that boundary.
+		if isCapabilityIframeEntry(req, validQueryCapability) {
+			req.Header.Del("Sec-Fetch-Site")
+		}
 		req.Header.Del("Authorization")
 		p.first.Do(func() { close(p.firstHit) })
 		reverseProxy.ServeHTTP(w, req)
@@ -186,6 +192,24 @@ func newEmbeddedProxy(ctx context.Context, authenticatedURL *url.URL) (*embedded
 		_ = p.server.Serve(listener)
 	}()
 	return p, nil
+}
+
+// isCapabilityIframeEntry reports whether req is the WebView's first document
+// navigation to the embedded UI: a GET for "/" that carries the loopback
+// capability and Fetch Metadata marking it as a cross-site iframe. That one
+// request is allowed past DSH 0.3.0's Sec-Fetch-Site fence (the proxy removes
+// the marker before forwarding); every other request keeps its Fetch Metadata.
+// Some WebKit builds omit Sec-Fetch-Dest, so an absent value is accepted
+// alongside "iframe".
+func isCapabilityIframeEntry(req *http.Request, validQueryCapability bool) bool {
+	if !validQueryCapability || req.Method != http.MethodGet || req.URL.Path != "/" {
+		return false
+	}
+	if req.Header.Get("Sec-Fetch-Site") != "cross-site" {
+		return false
+	}
+	dest := req.Header.Get("Sec-Fetch-Dest")
+	return dest == "iframe" || dest == ""
 }
 
 // isCrossOriginProxyRequest rejects requests that explicitly identify another

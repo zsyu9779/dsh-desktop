@@ -399,7 +399,12 @@ func (m *dshManager) fail(err error) {
 	m.setStatus("error", err.Error())
 }
 
-// waitReady polls the local web UI until it responds or the context is cancelled.
+// waitReady polls the local web UI until it responds or the context is
+// cancelled. A listening upstream port is not enough: the WebView loads the UI
+// through the capability-bearing embedded proxy, so readiness is confirmed only
+// after that exact browser URL returns the application HTML. A 401, 403 or
+// error page from the iframe path must never count as ready (v0.1.19 shipped a
+// "forbidden" page while the bare upstream check had already said ready).
 func (m *dshManager) waitReady(ctx context.Context, port int) <-chan bool {
 	ch := make(chan bool, 1)
 	go func() {
@@ -408,6 +413,7 @@ func (m *dshManager) waitReady(ctx context.Context, port int) <-chan bool {
 		start := time.Now()
 		ticker := time.NewTicker(500 * time.Millisecond)
 		defer ticker.Stop()
+		lastProbeErr := ""
 
 		for {
 			select {
@@ -428,12 +434,17 @@ func (m *dshManager) waitReady(ctx context.Context, port int) <-chan bool {
 					statusCode := resp.StatusCode
 					_ = resp.Body.Close()
 					m.mu.Lock()
-					hasAdvertisedURL := m.browserURL != ""
+					browserURL := m.browserURL
 					m.mu.Unlock()
 					serverUp := statusCode == http.StatusUnauthorized || statusCode >= 200 && statusCode < 400
-					if serverUp && hasAdvertisedURL {
-						ch <- true
-						return
+					if serverUp && browserURL != "" {
+						if probeErr := probeBrowserUI(ctx, browserURL); probeErr == nil {
+							ch <- true
+							return
+						} else if probeErr.Error() != lastProbeErr {
+							lastProbeErr = probeErr.Error()
+							m.logf("嵌入页面尚未就绪: %v", probeErr)
+						}
 					}
 				}
 				elapsed := int(time.Since(start).Seconds())
@@ -442,6 +453,48 @@ func (m *dshManager) waitReady(ctx context.Context, port int) <-chan bool {
 		}
 	}()
 	return ch
+}
+
+// probeBrowserUI fetches the URL the WebView actually loads, with the Fetch
+// Metadata headers WKWebView attaches to its cross-site iframe navigation, and
+// requires the application's HTML document back. DSH's bare loopback port can
+// answer 401 (or 200) even when the iframe path is broken; DSH 0.3.0's source
+// policy rejected the real WebView with "forbidden" after readiness had already
+// been declared. A non-200 status, an error body or a non-HTML response must
+// not count as ready.
+func probeBrowserUI(ctx context.Context, browserURL string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, browserURL, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.Header.Set("Sec-Fetch-Dest", "iframe")
+	req.Header.Set("Sec-Fetch-Mode", "navigate")
+	req.Header.Set("Sec-Fetch-User", "?1")
+	req.Header.Set("Upgrade-Insecure-Requests", "1")
+	// The WebView's parent document lives at the wails://wails origin. The
+	// embedded proxy rewrites a non-empty Referer to its loopback target.
+	req.Header.Set("Referer", "wails://wails/")
+
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("请求嵌入页面失败: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("嵌入页面返回 HTTP %d", resp.StatusCode)
+	}
+	if ct := strings.ToLower(resp.Header.Get("Content-Type")); !strings.Contains(ct, "text/html") {
+		return fmt.Errorf("嵌入页面不是 HTML（Content-Type: %q）", resp.Header.Get("Content-Type"))
+	}
+	head := make([]byte, 512)
+	n, _ := io.ReadFull(resp.Body, head)
+	if !strings.Contains(strings.ToLower(string(head[:n])), "<html") {
+		return fmt.Errorf("嵌入页面响应缺少 HTML 文档")
+	}
+	return nil
 }
 
 // pump streams a child output pipe into the log ring and log file.

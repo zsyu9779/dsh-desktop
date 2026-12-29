@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"testing"
 	"time"
@@ -14,7 +16,14 @@ func TestWaitReadyDoesNotAcceptUnauthorizedBareURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Only the browser-capability URL returns the application HTML; the
+		// bare upstream URL still answers 401 like DSH's own gate.
+		if r.URL.Query().Get("dshcap") == "capability" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, "<!doctype html><html><body>DSH</body></html>")
+			return
+		}
 		http.Error(w, "dsh web authentication required", http.StatusUnauthorized)
 	})}
 	t.Cleanup(func() { _ = server.Close() })
@@ -48,6 +57,94 @@ func TestWaitReadyDoesNotAcceptUnauthorizedBareURL(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("waitReady did not report ready after DSH advertised its URL")
+	}
+}
+
+// The v0.1.19 regression shape: the bare upstream answers 401 (so the old
+// server-up check passed), the capability iframe URL returns 403 "forbidden"
+// after DSH's Sec-Fetch-Site fence rejected the WKWebView navigation. Readiness
+// must not be declared for that error page.
+func TestWaitReadyRejectsForbiddenIframePage(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("dshcap") != "" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		http.Error(w, "dsh web authentication required", http.StatusUnauthorized)
+	})}
+	t.Cleanup(func() { _ = server.Close() })
+	go func() { _ = server.Serve(listener) }()
+
+	port := listener.Addr().(*net.TCPAddr).Port
+	m := newDSHManager(&App{})
+	m.mu.Lock()
+	m.port = port
+	m.proxyURL = "http://capability.localhost:" + strconv.Itoa(port) + "/"
+	m.browserURL = "http://127.0.0.1:" + strconv.Itoa(port) + "/?dshcap=capability"
+	m.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	ready := m.waitReady(ctx, port)
+
+	select {
+	case got := <-ready:
+		t.Fatalf("waitReady returned %v for a 403 forbidden iframe page", got)
+	case <-time.After(1500 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case got := <-ready:
+		if got {
+			t.Fatal("waitReady returned true after cancellation")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("waitReady did not observe cancellation")
+	}
+}
+
+func TestProbeBrowserUIRequiresHTML(t *testing.T) {
+	var gotSite, gotDest, gotMode, gotUser, gotReferer string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotSite = r.Header.Get("Sec-Fetch-Site")
+		gotDest = r.Header.Get("Sec-Fetch-Dest")
+		gotMode = r.Header.Get("Sec-Fetch-Mode")
+		gotUser = r.Header.Get("Sec-Fetch-User")
+		gotReferer = r.Header.Get("Referer")
+		switch r.URL.Path {
+		case "/ok":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, "<!doctype html><html><body>DSH</body></html>")
+		case "/forbidden":
+			http.Error(w, "forbidden", http.StatusForbidden)
+		case "/unauthorized":
+			http.Error(w, "authentication required", http.StatusUnauthorized)
+		case "/json":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"error":"forbidden"}`)
+		case "/notdoc":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, "forbidden")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	if err := probeBrowserUI(context.Background(), server.URL+"/ok"); err != nil {
+		t.Fatalf("probeBrowserUI(ok) = %v, want nil", err)
+	}
+	if gotSite != "cross-site" || gotDest != "iframe" || gotMode != "navigate" || gotUser != "?1" || gotReferer != "wails://wails/" {
+		t.Fatalf("probe headers = site %q dest %q mode %q user %q referer %q", gotSite, gotDest, gotMode, gotUser, gotReferer)
+	}
+	for _, path := range []string{"/forbidden", "/unauthorized", "/json", "/notdoc", "/missing"} {
+		if err := probeBrowserUI(context.Background(), server.URL+path); err == nil {
+			t.Errorf("probeBrowserUI(%s) = nil, want an error", path)
+		}
 	}
 }
 

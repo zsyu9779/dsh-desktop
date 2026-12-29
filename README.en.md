@@ -123,7 +123,7 @@ For an app release, bump both `wails.json` (`info.productVersion`) and the `appV
 
 ## Updating the DeepSeek Harness version
 
-Edit the `dshPackage` constant in `dsh.go`.
+Edit the `dshPackage` constant in `dsh.go`, then follow the version-adaptation checklist in `AGENTS.md`: diff the upstream HTTP auth and Fetch Metadata surface, add real WKWebView header regression tests, require the HTML readiness probe, and run a native WebView smoke test of the packaged app (session list, composer, model selector). See `agent_context.md` §13.
 
 ## Clear boundaries
 
