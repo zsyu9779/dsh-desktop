@@ -46,6 +46,19 @@ func TestRemoteScopeDeniesUnlistedEndpoints(t *testing.T) {
 		// DSH 0.3.0's own remote-connection API stays closed to paired Devices.
 		"/api/remoteConnection/status",
 		"/api/remoteConnection/create",
+		// Endpoints DSH 0.4.0 removed from the Remote API; the allowlist must
+		// not keep advertising them.
+		"/api/session/search",
+		"/api/session/page",
+		"/api/execHostOption/state",
+		"/api/execHostOption/setSelection",
+		"/api/execHostOption/clearSelection",
+		"/api/forgePanel/worktreeBases",
+		"/api/forgePanel/worktreeCleanup",
+		"/api/forgePanel/cancelWorktree",
+		"/api/forgePanel/stopCreation",
+		"/api/forgePanel/retryWorktree",
+		"/api/forgePanel/continueInProject",
 	} {
 		if resp := authedReq(t, base, jwt, path); resp.StatusCode != http.StatusForbidden {
 			t.Fatalf("%s status = %d, want 403", path, resp.StatusCode)
@@ -87,6 +100,12 @@ func TestRemoteScopeAllowsListedEndpoints(t *testing.T) {
 		"/api/workspace/pinSession",
 		"/api/workspace/unarchiveSession",
 		"/api/workspace/unpinSession",
+		// 0.4.0 additions the Web UI needs on a paired Device.
+		"/api/session/searchStream",
+		"/api/session/resumeQueue",
+		"/api/workspace/updateEnvironment",
+		"/api/workspace/checkResources",
+		"/api/agentPresets/label",
 	} {
 		if resp := authedReq(t, base, jwt, path); resp.StatusCode != http.StatusOK {
 			t.Fatalf("%s status = %d, want 200", path, resp.StatusCode)

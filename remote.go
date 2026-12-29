@@ -46,11 +46,13 @@ var remoteAllowedEndpoints = map[string]bool{
 	// Session main line. 0.3.0 moved the model catalog and "can this path be
 	// opened" checks out of the session namespace (see below), and added
 	// event/projection reads the chat and session controllers now use.
-	"session/list": true, "session/search": true, "session/create": true,
+	// 0.4.0 replaced session/search with the session/searchStream Remote
+	// generator and dropped session/page, and added session/resumeQueue.
+	"session/list": true, "session/searchStream": true, "session/create": true,
 	"session/selectModel": true, "session/rename": true, "session/fork": true,
 	"session/prompt": true, "session/attachment": true, "session/updateQueue": true,
-	"session/cancel": true, "session/page": true, "session/follow": true,
-	"session/control": true, "session/uploadFileBinary": true,
+	"session/cancel": true, "session/follow": true, "session/control": true,
+	"session/resumeQueue": true, "session/uploadFileBinary": true,
 	"session/events": true, "session/projections": true,
 	// Workspace organisation.
 	"workspace/create": true, "workspace/rename": true, "workspace/delete": true,
@@ -58,6 +60,9 @@ var remoteAllowedEndpoints = map[string]bool{
 	"workspace/archiveSession": true, "workspace/follow": true,
 	"workspace/archiveAllSessions": true, "workspace/pinSession": true,
 	"workspace/unarchiveSession": true, "workspace/unpinSession": true,
+	// 0.4.0 lets a workspace own several local folders (environments) and
+	// checks they still exist; both calls are made from the workspace UI.
+	"workspace/updateEnvironment": true, "workspace/checkResources": true,
 	// Models, desktop app metadata, and session read/unread state.
 	"models/catalog": true, "models/initializeDefaultModel": true,
 	"desktopFiles/canOpen": true, "desktopFiles/applications": true,
@@ -81,7 +86,7 @@ var remoteAllowedEndpoints = map[string]bool{
 	"sessionReferenceResolver/candidates": true,
 	"fileUploads/upload":                  true,
 	// Read-only metadata the composer needs to render its pickers.
-	"agentPresets/list": true,
+	"agentPresets/list": true, "agentPresets/label": true,
 	"llm/listProviders": true, "llm/listConfigurableProviders": true,
 }
 

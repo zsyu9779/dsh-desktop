@@ -1,7 +1,7 @@
 # Agent Context（多 session 交接上下文）
 
 > 本文件记录 dsh-desktop 项目「手机远程操控」这一工作线的完整上下文，供后续 session（人或 agent）快速接续。
-> 最后更新：v0.1.20（修复 DSH 0.3.0-rc.5 iframe 黑屏）发布时（2026-12-28）。
+> 最后更新：v0.1.21（适配 DSH 0.4.0-rc.1）发布时（2026-12-29）。
 
 ---
 
@@ -31,6 +31,7 @@
 - **可删残留**：`session-522.jsonl.zstd.orig.bak`（未跟踪，非本工作线产物）。
 - **v0.1.19 已发布（2026-12-27）**，同时包含两条工作线：(a) 应用本体自动更新（2026-11-09 开发，见 §12）；(b) 适配 DSH 0.3.0-rc.5（Node 门禁、pnpm hoisted、readyTimeout、插件与 remote allowlist，见 §11 末尾）。
 - **v0.1.20 已发布（2026-12-28）**：修复 v0.1.19 在 DSH 0.3.0-rc.5 下的 iframe 黑屏（`forbidden`）——`embedded_proxy.go` 仅对 capability 鉴权的 iframe 首页 GET 移除 `Sec-Fetch-Site`，`waitReady` 增加 HTML 就绪探测；事故复盘与发布前必检项见 §13。v0.1.19 因该缺陷被取代（tag 保留）。
+- **v0.1.21 已发布（2026-12-29）**：适配 DSH 0.4.0-rc.1（5 个预装插件全部保留、4 个升版；默认关闭 0.4 新开启的遥测；storage v3 迁移前备份；remote allowlist 对齐 178 个方法；按 §13 必检项做真实打包 .app 原生 WKWebView 冒烟）。见 §11 末尾与 §13。
 - **应用本体自动更新已实现**（2026-11-09，随 v0.1.19 发布）：主界面右下角常驻更新按钮，点击下载 GitHub Release 最新产物、替换并重启应用；与启动页的 DSH 内核热更新互相独立。细节与验证见 §12。
 - **「手机远程」入口暂时隐藏**（2026-11-09，用户要求「暂时用不到」）：`frontend/src/main.js` 里 `REMOTE_PANEL_ENTRY_ENABLED = false` 让右上角悬浮入口不再出现；面板 / 配对 / relay 逻辑一行未删。恢复入口只需把开关改回 `true`，再 `cd frontend && npm run build` + `wails build`。
 
@@ -249,6 +250,23 @@ M1 的「单 token + 明文 HTTP + 全权限」升级为：
 - **下次适配必查**：上游是否补上 zod 依赖声明（补了可去掉 hoisted 变通）；forge bundle 是否默认开启（会与 diff-review 重叠）；上游 open-in-app 是否支持文件/行号（会与 open-editor 重叠）；0.3.0 的 Web 远程连接 / DeepSeek 账号是否应取代本壳 LAN remote / account-login。
 - **⚠️ v0.1.19 发布后黑屏事故（v0.1.20 修复）**：漏审了 0.3.0 `dsh-client-connection` 的 `isTrustedApiRequest` 新增 `Sec-Fetch-Site: cross-site` 拒绝；Wails 以 iframe 从 `wails://wails` 跨站加载 127.0.0.1 的桌面代理，代理未移除该头 → 首页 403 `forbidden`。v0.1.20 仅对 capability 鉴权的 iframe 首页 GET 移除该头，并给 `waitReady` 增加 `probeBrowserUI`（HTTP 200 + HTML）。复盘与发布前必检项见 §13。
 
+**2026-12-29 适配 0.4.0-rc.1（desktop v0.1.21）：**
+
+- 目标版本：npm `latest` = `@deepseek-ai/dsh@0.4.0-rc.1`（`next` 同版本，`alpha` = 0.4.0-alpha.3）。
+- **预装插件审计结论（5 个全部 KEEP，无退役、无新增；README 插件名清单不含版本，不变）：**
+  - `open-editor` 0.1.1→**0.1.2**：0.4 原生 open-in-app 仍只能打开已存在目录、无行号；`diff-review` 仍依赖其 `/open-editor/open` 行级打开。client.js 仅 sourcemap 变（41480B）。
+  - `diff-review` 0.1.3→**0.1.4**：0.4 的 Forge 仍是默认关闭的 opt-in bundle，auto-review 只是工具调用授权；仍无本地 git staged/unstaged 的 accept/revert + commit/push/PR + AI review。client 重建 801483B；deps 同步 0.4.0-rc.1 / cordis ~4.3.0 / schemastery ^3.21.0 / dsh-llm 0.4.0-rc.1；`MessageSourceMap` 类型迁到 `@deepseek-ai/dsh-llm/types`。
+  - `account-login` 0.1.4 不变：上游 account/remote-connection 与桌面 Host Account / Relay 桥不是一套。
+  - `webview-compat` 0.1.2→**0.1.3**：0.4 documentpreview 的 pdf.js 仍求值 `Iterator.prototype.join`。
+  - `webview-links` 0.1.3→**0.1.4**：0.4 的 `openExternalLink` 仍 `window.open`（仅 Electron 有 handler）。
+  - `webview-*` 的 `@deepseek-ai/dsh-host-webserver` peer 追加 `|| ^0.4.0-rc.1`。插件兼容规则（engines.dsh 优先，否则 dsh peers，includePrerelease）零 diff；Cordis 4.3 服务键冒号 / `ctx.on` 第三参不影响 5 个预装插件。
+- **遥测（0.4 新行为）**：0.4 的 web profile 默认开启 product-analytics + desktop-product-telemetry（0.3 对非 desktop 禁用）。`dsh.go` 新增 `telemetryEnv`，默认注入 `DSH_TELEMETRY_MODE=DISABLED` 保持 0.3 行为；用户显式设置非空 `DSH_TELEMETRY_MODE` 或 `DSH_TELEMETRY_DISABLED` 时遵从用户值。README 中英已注明。
+- **HTTP 鉴权**：`api-request-trust.ts` 与 0.3 只有注释 diff（Host → `Sec-Fetch-Site: cross-site` → Origin，无 `Sec-Fetch-Dest` 校验），匿名路由集相同；`embedded_proxy.go` / `remote.go` 信任逻辑无需改（v0.1.20 的 iframe 例外与 `probeBrowserUI` 仍适用，单测回归通过）。
+- **remote.go allowlist**：删 `session/page`、`session/search`；加 `agentPresets/label`、`session/resumeQueue`、`session/searchStream`、`workspace/checkResources`、`workspace/updateEnvironment`（175→178）。`remote_scope_test.go` 同步。
+- **其他未变**：Node `^24.22.3 || >=26.13.1`、pnpm 11.28.5 + hoisted（0.4 仍有 zod 未声明问题）、`dsh web` 参数 / ready 行 / env、`webserver/index-inject`、notify/mux、插件兼容规则。`workspaceFiles` 参数、`workspace/session-stop` 载荷、流式 session search 为上游内部形状，壳 Go 不解析。`notify.go` 不改。注意 0.4 的 remote API 删除了 `session/page`、`session/search`——壳的远程转发靠 allowlist 拒绝已删除方法，避免误放行。
+- **0.4 storage 迁移**：首次启动静默把 `workspace.json`（unit.version 2→3：去 path、加 environments/defaultEnvironmentId）与 schedule 迁到 v3，**不可回退 0.3**。新增 `storage_backup.go` + `storage_backup_test.go`：启动前把 v1/v2 的 `workspace.json` / `schedule.json` 备份到 `$DSH_HOME/backups/pre-0.4.0/`（已存在不覆盖；失败只 log 不阻启动）。
+- **验证**：隔离 `DSH_HOME` 真跑 0.4.0-rc.1 + 5 预装插件：冷启 177s、warm 3s、0 typert warning、0 console error；`go test ./...` 全绿；打包 `.app` 原生 WKWebView 冒烟见 §13 v0.1.21 验证记录。
+
 ---
 
 ## 12. 应用本体自动更新（2026-11-09 开发，随 v0.1.19 于 2026-12-27 发布）
@@ -324,3 +342,11 @@ M1 的「单 token + 明文 HTTP + 全权限」升级为：
 - 隔离 `DSH_HOME`：真实 `@deepseek-ai/dsh@0.3.0-rc.5` + 预装 5 插件，经新 `probeBrowserUI` 的 capability URL 探测在约 2.5s（warm cache）到达 ready；日志无「嵌入页面尚未就绪」、无 typert 警告，出现「桌面嵌入页面已连接」。
 - 打包后 app 原生 WebView 冒烟：本地 `wails build -platform darwin/arm64` 的 `build/bin/dsh-desktop.app`（v0.1.20，隔离 `DSH_HOME`/`DSH_DESKTOP_STATE`/`DSH_WORKSPACE`）启动成功；preinstall 5 插件 → 0.3.0 约 2s 就绪 → `桌面嵌入页面已连接`；`WebKit.Networking`（29921）与嵌入代理端口 127.0.0.1:64332 建立 ESTABLISHED 连接、app 同时连着 harness 127.0.0.1:64311，确认 WKWebView 经 capability URL 实际加载了 DSH UI（不是 Chrome）。cua 截图/可访问性授权请求超时，未做自动截图断言；用户正在使用的 Codex 本地修复版 0.1.19（同一 Sec-Fetch-Site 修复）实机可用。
 - 发布：v0.1.20 tag → GitHub Actions（macos-15-intel universal / windows / linux）→ GitHub Release；site 快照 v0.1.20 随后更新。
+
+### v0.1.21 验证记录（适配 DSH 0.4.0-rc.1）
+
+- `go test ./...` 全绿；`go vet ./...` 干净；`gofmt -l` 无输出。新增/更新单测：`TestBackupLegacyStoragesCopiesV2Units`、`TestBackupLegacyStoragesSkipsMigratedAndMissingUnits`、`TestBackupLegacyStoragesKeepsFirstBackup`、`TestBackupLegacyStoragesIgnoresUnreadableUnit`、`TestBuildCommandDisablesTelemetryByDefault`、`TestBuildCommandRespectsExplicitTelemetryChoice`、`TestTelemetryEnvOnlyDefaultsWhenUnset`，以及 0.4 的 remote allowlist 与 Node 门禁回归。
+- 隔离 `DSH_HOME` 真跑 0.4.0-rc.1 + 5 预装插件：冷启 177s、warm 3s、0 typert warning、0 console error（Chrome 顶层页面）。
+- 打包后 app 原生 WebView 冒烟：本地 `wails build -platform darwin/arm64` 的 `build/bin/dsh-desktop.app`（v0.1.21，隔离 `DSH_HOME=/tmp/dsh-v21-smoke/home`、`DSH_DESKTOP_STATE`、`DSH_WORKSPACE`）启动成功，监听 127.0.0.1:59563，窗口 10850；`CGWindowListCopyWindowInfo` 拿窗口号 + 系统 `screencapture -l 10850 -o -x /tmp/smoke-win-10850.png`（cua 授权仍 `APP_ACCESS_TIMED_OUT`，不可重试）截图确认原生 WKWebView 已加载 DSH 0.4 主界面：侧边栏（新会话 / 插件 / 自动化任务 / 更多 / 工作区 / 默认工作区）、输入框「描述…」、「请选择模型」、「检查更新」；无 `forbidden`、无黑屏。
+- 0.4 新首次运行引导：首屏先弹「预览版说明」确认（`ui-settings-general.welcomeNoticeVersion = '2026-09-28.1'`）；在隔离 profile 的 `cordis.patch.yml` 写入该确认并重启后弹窗消失。随后出现「开始使用」登录 / API Key 弹窗（`AccountOnboarding`，`settings.models.sign-in` slot）——隔离 fresh home 是 signed-out 且无 API key 的正常引导，非缺陷。
+- 发布：v0.1.21 tag → GitHub Actions（macos-15-intel universal / windows / linux）→ GitHub Release；site 快照 v0.1.21 随后更新。

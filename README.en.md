@@ -28,7 +28,8 @@ Most DeepSeek Harness desktop shells are built on **Electron**. This project tak
 
 ## How it works
 
-- On launch, uses `npm exec` to bootstrap `pnpm@11.28.5` (with a hoisted, npm-like `node_modules` layout) and starts `@deepseek-ai/dsh@0.3.0-rc.5 web --no-open` on a managed port (prefers `3080`, falls back to a random port if taken)
+- On launch, uses `npm exec` to bootstrap `pnpm@11.28.5` (with a hoisted, npm-like `node_modules` layout) and starts `@deepseek-ai/dsh@0.4.0-rc.1 web --no-open` on a managed port (prefers `3080`, falls back to a random port if taken)
+- The DSH 0.4 web profile enables product telemetry by default; this app sets `DSH_TELEMETRY_MODE=DISABLED` unless you explicitly choose a mode (`FEEDBACK`, `PRODUCT`, or `FEEDBACK,PRODUCT`). On first launch DSH silently migrates the v2 workspace/schedule storages to v3 (not reversible to 0.3); the app backs up the originals to `$DSH_HOME/backups/pre-0.4.0/` first.
 - Polls the local Web UI until ready, then redirects the window to that address
 - Cleans up the entire process tree on exit (npm → pnpm → node → dsh); if the service exits unexpectedly, shows a native dialog and quits
 
@@ -120,6 +121,7 @@ For an app release, bump both `wails.json` (`info.productVersion`) and the `appV
 | `DSH_COMMAND` | Override the launch command, e.g. `DSH_COMMAND="pnpm dsh"` or a local source path |
 | `DSH_WORKSPACE` | dsh working directory (defaults to the home directory) |
 | `DSH_HOME` | Passed through to dsh; controls where profiles are stored |
+| `DSH_TELEMETRY_MODE` | Defaults to `DISABLED` when unset; an explicit `FEEDBACK` / `PRODUCT` / `FEEDBACK,PRODUCT` value is respected |
 
 ## Updating the DeepSeek Harness version
 

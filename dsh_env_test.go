@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -59,6 +60,73 @@ func TestBuildCommandDefaultWorkspaceIsHome(t *testing.T) {
 		}
 	}
 	t.Fatalf("DSH_WORKSPACE=%s (home default) not present in child env", home)
+}
+
+func envValue(env []string, key string) (string, bool) {
+	prefix := key + "="
+	for _, kv := range env {
+		if strings.HasPrefix(kv, prefix) {
+			return strings.TrimPrefix(kv, prefix), true
+		}
+	}
+	return "", false
+}
+
+// dsh 0.4.0 turns product telemetry on by default for the web profile. The
+// shell pins the previous (0.3.x) default of telemetry disabled.
+func TestBuildCommandDisablesTelemetryByDefault(t *testing.T) {
+	t.Setenv("DSH_TELEMETRY_MODE", "")
+	t.Setenv("DSH_TELEMETRY_DISABLED", "")
+
+	m := &dshManager{}
+	cmd, err := m.buildCommand(context.Background(), 12345, testNodeInstall())
+	if err != nil {
+		t.Fatalf("buildCommand: %v", err)
+	}
+	if got, _ := envValue(cmd.Env, "DSH_TELEMETRY_MODE"); got != "DISABLED" {
+		t.Fatalf("DSH_TELEMETRY_MODE = %q, want DISABLED", got)
+	}
+}
+
+func TestBuildCommandRespectsExplicitTelemetryChoice(t *testing.T) {
+	t.Setenv("DSH_TELEMETRY_MODE", "FEEDBACK")
+	t.Setenv("DSH_TELEMETRY_DISABLED", "")
+
+	m := &dshManager{}
+	cmd, err := m.buildCommand(context.Background(), 12345, testNodeInstall())
+	if err != nil {
+		t.Fatalf("buildCommand: %v", err)
+	}
+	if got, _ := envValue(cmd.Env, "DSH_TELEMETRY_MODE"); got != "FEEDBACK" {
+		t.Fatalf("DSH_TELEMETRY_MODE = %q, want FEEDBACK", got)
+	}
+
+	t.Setenv("DSH_TELEMETRY_MODE", "")
+	t.Setenv("DSH_TELEMETRY_DISABLED", "1")
+	cmd, err = m.buildCommand(context.Background(), 12345, testNodeInstall())
+	if err != nil {
+		t.Fatalf("buildCommand: %v", err)
+	}
+	if got, ok := envValue(cmd.Env, "DSH_TELEMETRY_DISABLED"); !ok || got != "1" {
+		t.Fatalf("DSH_TELEMETRY_DISABLED = %q (present=%v), want 1", got, ok)
+	}
+}
+
+func TestTelemetryEnvOnlyDefaultsWhenUnset(t *testing.T) {
+	env := telemetryEnv([]string{"PATH=/bin", "DSH_TELEMETRY_MODE="})
+	if got, _ := envValue(env, "DSH_TELEMETRY_MODE"); got != "DISABLED" {
+		t.Fatalf("empty mode should default to DISABLED, got %q", got)
+	}
+	for _, value := range []string{"PRODUCT", "FEEDBACK,PRODUCT", "DISABLED"} {
+		env = telemetryEnv([]string{"DSH_TELEMETRY_MODE=" + value})
+		if got, _ := envValue(env, "DSH_TELEMETRY_MODE"); got != value {
+			t.Fatalf("explicit mode %q was rewritten to %q", value, got)
+		}
+	}
+	env = telemetryEnv([]string{"DSH_TELEMETRY_DISABLED=0"})
+	if _, ok := envValue(env, "DSH_TELEMETRY_MODE"); ok {
+		t.Fatalf("DSH_TELEMETRY_DISABLED should suppress the default mode, env=%v", env)
+	}
 }
 
 func TestFindCachedDSHExecutableRequiresPinnedCompleteDlx(t *testing.T) {

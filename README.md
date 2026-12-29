@@ -119,7 +119,9 @@ DeepSeek Harness Desktop (Wails / Go)
         └── Local Web UI on 127.0.0.1
 ```
 
-应用默认固定上游版本 `@deepseek-ai/dsh@0.3.0-rc.5`，避免每次启动因上游最新版变化而产生不可预测的行为。
+应用默认固定上游版本 `@deepseek-ai/dsh@0.4.0-rc.1`，避免每次启动因上游最新版变化而产生不可预测的行为。
+
+0.4.0 起上游 Web profile 默认开启产品遥测；本应用默认注入 `DSH_TELEMETRY_MODE=DISABLED`（沿用 0.3 的关闭状态）。想启用时，在环境变量里显式设置 `DSH_TELEMETRY_MODE`（`FEEDBACK` / `PRODUCT` / `FEEDBACK,PRODUCT`）或 `DSH_TELEMETRY_DISABLED` 即可覆盖。0.4 首次启动会把 v2 workspace/schedule 存储静默迁移到 v3（不可回退 0.3），应用会先把原始文件备份到 `$DSH_HOME/backups/pre-0.4.0/`。
 
 ## 配置
 
@@ -128,6 +130,7 @@ DeepSeek Harness Desktop (Wails / Go)
 | `DSH_COMMAND` | 覆盖启动命令，例如 `DSH_COMMAND="pnpm dsh"` 或本地 DSH 可执行文件路径 |
 | `DSH_WORKSPACE` | 设置 DSH 工作目录；默认使用当前用户主目录 |
 | `DSH_HOME` | 透传给 DSH，用于控制 profiles 等数据的位置 |
+| `DSH_TELEMETRY_MODE` | 未设置时应用默认设为 `DISABLED`（关闭遥测）；显式设置 `FEEDBACK` / `PRODUCT` / `FEEDBACK,PRODUCT` 则遵从用户值 |
 
 应用日志默认保存在：
 

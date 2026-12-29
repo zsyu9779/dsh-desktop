@@ -27,9 +27,9 @@ const (
 	// track a newer release, or set DSH_COMMAND to override the launcher entirely.
 	// The shipped plugins are built against this release, so the pin and the
 	// plugins move together; per-release behaviour belongs in agent_context.md.
-	dshPackage = "@deepseek-ai/dsh@0.3.0-rc.5"
+	dshPackage = "@deepseek-ai/dsh@0.4.0-rc.1"
 
-	// dsh 0.3.0 declares `engines.node ^24.22.3 || >=26.13.1`: the 24.x line
+	// dsh 0.3.0+ declares `engines.node ^24.22.3 || >=26.13.1`: the 24.x line
 	// needs 24.22.3 or newer, Node.js 25 is skipped entirely, and the 26 line
 	// needs 26.13.1 or newer (later majors are supported outright). The shell
 	// rejects runtimes outside that range up front instead of starting a DSH
@@ -256,6 +256,9 @@ func (m *dshManager) run(ctx context.Context) {
 	}
 
 	// 2) Launch + readiness. npm downloads the pinned package on first run.
+	// DSH 0.4.0 silently rewrites the v2 workspace/schedule storages to v3 on
+	// first start; save a copy first so the upgrade can be rolled back.
+	backupLegacyStorages(m.logf)
 	m.setStatus("starting", "正在启动 DeepSeek Harness…（首次运行需下载依赖，请稍候）")
 
 	port, err := findPort()
@@ -695,6 +698,7 @@ func (m *dshManager) buildCommand(ctx context.Context, port int, nodeInstall nod
 	// Extend PATH so npm's `#!/usr/bin/env node` shebang and any subprocesses
 	// (pnpm, node) resolve from the same Node.js installation.
 	cmd.Env = augmentedEnv(filepath.Dir(nodeInstall.nodePath))
+	cmd.Env = telemetryEnv(cmd.Env)
 	if customCommand == "" {
 		cmd.Env = withEnv(cmd.Env, "NPM_CONFIG_CACHE", managedNPMCacheDir())
 		cmd.Env = withEnv(cmd.Env, "NPM_CONFIG_YES", "true")
@@ -886,6 +890,23 @@ func withEnv(env []string, key, value string) []string {
 		out = append(out, prefix+value)
 	}
 	return out
+}
+
+// telemetryEnv keeps the pre-0.4 privacy posture: dsh 0.4.0 enabled product
+// analytics and session feedback uploads by default for the web profile, while
+// 0.3.x left them off outside DSH Desktop. The shell defaults the mode to
+// DISABLED, but an explicit user choice in DSH_TELEMETRY_MODE or the
+// DSH_TELEMETRY_DISABLED kill switch always wins.
+func telemetryEnv(env []string) []string {
+	for _, kv := range env {
+		if v := strings.TrimPrefix(kv, "DSH_TELEMETRY_MODE="); v != kv && v != "" {
+			return env
+		}
+		if v := strings.TrimPrefix(kv, "DSH_TELEMETRY_DISABLED="); v != kv && v != "" {
+			return env
+		}
+	}
+	return withEnv(env, "DSH_TELEMETRY_MODE", "DISABLED")
 }
 
 // managedNPMCacheDir isolates dsh-desktop from concurrent npm clients and
